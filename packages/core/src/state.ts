@@ -8,7 +8,10 @@ export interface DatabaseState {
   version: number;
   epoch: number;
   recordsRoot: Uint8Array;
+  /** Leaf count of the records tree; committed so absence/boundary proofs are sound. */
+  recordsCount: number;
   indexRoot: Uint8Array;
+  indexCount: number;
   aclRoot: Uint8Array;
   prevStateRoot: Uint8Array;
 }
@@ -31,7 +34,9 @@ export function stateRoot(state: DatabaseState): Uint8Array {
       u64(state.version),
       u32(state.epoch),
       state.recordsRoot,
+      u32(state.recordsCount),
       state.indexRoot,
+      u32(state.indexCount),
       state.aclRoot,
       state.prevStateRoot,
     ),

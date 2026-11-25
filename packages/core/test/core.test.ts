@@ -100,7 +100,9 @@ test("state root changes with every committed field", () => {
     version: 1,
     epoch: 0,
     recordsRoot: EMPTY_ROOT,
+    recordsCount: 0,
     indexRoot: EMPTY_ROOT,
+    indexCount: 0,
     aclRoot: EMPTY_ROOT,
     prevStateRoot: GENESIS_PREV_ROOT,
   };

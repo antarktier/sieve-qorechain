@@ -1,0 +1,288 @@
+import { compareBytes, equalBytes, toHex } from "./bytes.ts";
+import { inclusionProof, merkleRoot, verifyInclusion, type InclusionProof } from "./merkle.ts";
+import { recordLeaf, type EncryptedRecord } from "./records.ts";
+import {
+  decodePosting,
+  indexLeaf,
+  postingListRoot,
+  tokenTag,
+  type PostingEntry,
+} from "./search.ts";
+
+/**
+ * Authenticated encrypted database snapshot. The same code runs on the untrusted
+ * server (to answer queries and build proofs) and on the client (to recompute
+ * roots when it prepares a signed update). Clients never trust a snapshot: they
+ * verify every answer against roots taken from a signed, on-chain commitment.
+ */
+
+export const recordKey = (collection: string, recordId: string): string =>
+  `${collection}\u0000${recordId}`;
+
+export interface IndexEntry {
+  tag: Uint8Array;
+  entries: PostingEntry[];
+}
+
+export interface Snapshot {
+  records: Map<string, EncryptedRecord>;
+  /** Posting lists keyed by hex tag. Empty lists are removed. */
+  postings: Map<string, IndexEntry>;
+}
+
+export const emptySnapshot = (): Snapshot => ({ records: new Map(), postings: new Map() });
+
+export function sortedRecords(snapshot: Snapshot): EncryptedRecord[] {
+  return [...snapshot.records.values()].sort((a, b) =>
+    compareBytes(
+      new TextEncoder().encode(recordKey(a.collection, a.recordId)),
+      new TextEncoder().encode(recordKey(b.collection, b.recordId)),
+    ),
+  );
+}
+
+export function sortedIndex(snapshot: Snapshot): IndexEntry[] {
+  return [...snapshot.postings.values()].sort((a, b) => compareBytes(a.tag, b.tag));
+}
+
+export interface IndexLeafData {
+  tag: Uint8Array;
+  count: number;
+  listRoot: Uint8Array;
+}
+
+export const indexLeafData = (entry: IndexEntry): IndexLeafData => ({
+  tag: entry.tag,
+  count: entry.entries.length,
+  listRoot: postingListRoot(entry.entries),
+});
+
+const leafBytes = (leaf: IndexLeafData): Uint8Array => indexLeaf(leaf.tag, leaf.count, leaf.listRoot);
+
+export interface Roots {
+  recordsRoot: Uint8Array;
+  recordsCount: number;
+  indexRoot: Uint8Array;
+  indexCount: number;
+}
+
+/** Public manifest: everything needed to recompute roots, no plaintext or tokens. */
+export interface Manifest {
+  recordLeaves: Uint8Array[];
+  indexLeaves: IndexLeafData[];
+}
+
+export function manifestOf(snapshot: Snapshot): Manifest {
+  return {
+    recordLeaves: sortedRecords(snapshot).map(recordLeaf),
+    indexLeaves: sortedIndex(snapshot).map(indexLeafData),
+  };
+}
+
+export function rootsOfManifest(manifest: Manifest): Roots {
+  return {
+    recordsRoot: merkleRoot(manifest.recordLeaves),
+    recordsCount: manifest.recordLeaves.length,
+    indexRoot: merkleRoot(manifest.indexLeaves.map(leafBytes)),
+    indexCount: manifest.indexLeaves.length,
+  };
+}
+
+export const rootsOf = (snapshot: Snapshot): Roots => rootsOfManifest(manifestOf(snapshot));
+
+// ---------------------------------------------------------------- mutations
+
+export interface Mutation {
+  putRecords: EncryptedRecord[];
+  deleteRecords: { collection: string; recordId: string }[];
+  /** Replaces whole posting lists; an empty `entries` removes the list. */
+  setPostings: IndexEntry[];
+}
+
+export function applyMutation(snapshot: Snapshot, mutation: Mutation): Snapshot {
+  const records = new Map(snapshot.records);
+  const postings = new Map(snapshot.postings);
+  for (const ref of mutation.deleteRecords) {
+    if (!records.delete(recordKey(ref.collection, ref.recordId))) {
+      throw new Error(`cannot delete missing record ${ref.collection}/${ref.recordId}`);
+    }
+  }
+  for (const record of mutation.putRecords) {
+    const key = recordKey(record.collection, record.recordId);
+    const previous = records.get(key);
+    if (previous && record.revision <= previous.revision) {
+      throw new Error(`record ${key} revision must increase (was ${previous.revision})`);
+    }
+    records.set(key, record);
+  }
+  for (const list of mutation.setPostings) {
+    if (list.tag.length !== 32) throw new Error("posting tag must be 32 bytes");
+    const hex = toHex(list.tag);
+    if (list.entries.length === 0) postings.delete(hex);
+    else postings.set(hex, list);
+  }
+  return { records, postings };
+}
+
+// ------------------------------------------------------------------ queries
+
+export interface RecordWithProof {
+  record: EncryptedRecord;
+  proof: InclusionProof;
+}
+
+export type TokenAnswer =
+  | { kind: "present"; leafIndex: InclusionProof; entries: PostingEntry[] }
+  | {
+      kind: "absent";
+      /** Neighbouring leaves that bracket the tag in the sorted index tree. */
+      left?: { leaf: IndexLeafData; proof: InclusionProof };
+      right?: { leaf: IndexLeafData; proof: InclusionProof };
+    };
+
+export interface QueryAnswer {
+  tokens: TokenAnswer[];
+  records: RecordWithProof[];
+}
+
+/** Server side: answers a query for search tokens. Learns the tokens' posting lists. */
+export function answerQuery(snapshot: Snapshot, tokens: Uint8Array[]): QueryAnswer {
+  const index = sortedIndex(snapshot);
+  const leaves = index.map((entry) => leafBytes(indexLeafData(entry)));
+  const recordList = sortedRecords(snapshot);
+  const recordLeaves = recordList.map(recordLeaf);
+  const recordPos = new Map(recordList.map((r, i) => [recordKey(r.collection, r.recordId), i]));
+  const wanted = new Map<number, RecordWithProof>();
+
+  const answers = tokens.map((token): TokenAnswer => {
+    const tag = tokenTag(token);
+    let lo = 0;
+    let hi = index.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compareBytes(index[mid]!.tag, tag) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    const hit = index[lo];
+    if (hit && equalBytes(hit.tag, tag)) {
+      hit.entries.forEach((entry, position) => {
+        const id = decodePosting(token, position, entry);
+        for (const [key, i] of recordPos) {
+          if (key.endsWith(`\u0000${id}`) && !wanted.has(i)) {
+            wanted.set(i, { record: recordList[i]!, proof: inclusionProof(recordLeaves, i) });
+          }
+        }
+      });
+      return { kind: "present", leafIndex: inclusionProof(leaves, lo), entries: hit.entries };
+    }
+    const at = (i: number) =>
+      i >= 0 && i < index.length
+        ? { leaf: indexLeafData(index[i]!), proof: inclusionProof(leaves, i) }
+        : undefined;
+    return { kind: "absent", left: at(lo - 1), right: at(lo) };
+  });
+  return { tokens: answers, records: [...wanted.values()] };
+}
+
+// ------------------------------------------------------------- verification
+
+export class VerificationError extends Error {
+  override name = "VerificationError";
+}
+
+export interface VerifiedToken {
+  recordIds: string[];
+  /** True when the token has no posting list and absence was proven. */
+  provenAbsent: boolean;
+}
+
+/**
+ * Client side: checks membership and completeness of every posting list against
+ * the committed index root, and every returned record against the records root.
+ * Throws VerificationError on any omission, substitution or forgery.
+ */
+export function verifyQuery(
+  roots: Roots,
+  tokens: Uint8Array[],
+  answer: QueryAnswer,
+  collection: string,
+): { perToken: VerifiedToken[]; records: Map<string, EncryptedRecord> } {
+  if (answer.tokens.length !== tokens.length) throw new VerificationError("answer count mismatch");
+  const perToken = tokens.map((token, i): VerifiedToken => {
+    const tag = tokenTag(token);
+    const reply = answer.tokens[i]!;
+    if (reply.kind === "present") {
+      const leaf = leafBytes({
+        tag,
+        count: reply.entries.length,
+        listRoot: postingListRoot(reply.entries),
+      });
+      if (reply.leafIndex.size !== roots.indexCount) {
+        throw new VerificationError("index proof size differs from committed index size");
+      }
+      if (!verifyInclusion(leaf, reply.leafIndex, roots.indexRoot)) {
+        throw new VerificationError("posting list is incomplete or not in the committed index");
+      }
+      let ids: string[];
+      try {
+        ids = reply.entries.map((entry, position) => decodePosting(token, position, entry));
+      } catch (error) {
+        throw new VerificationError(`posting list does not match token: ${String(error)}`);
+      }
+      return { recordIds: ids, provenAbsent: false };
+    }
+    const { left, right } = reply;
+    const check = (side: { leaf: IndexLeafData; proof: InclusionProof }) => {
+      if (side.proof.size !== roots.indexCount || !verifyInclusion(leafBytes(side.leaf), side.proof, roots.indexRoot)) {
+        throw new VerificationError("absence neighbour is not in the committed index");
+      }
+    };
+    if (left) check(left);
+    if (right) check(right);
+    if (left && compareBytes(left.leaf.tag, tag) >= 0) throw new VerificationError("left neighbour not below tag");
+    if (right && compareBytes(right.leaf.tag, tag) <= 0) throw new VerificationError("right neighbour not above tag");
+    const leftIndex = left ? left.proof.index : -1;
+    const rightIndex = right ? right.proof.index : roots.indexCount;
+    if (rightIndex !== leftIndex + 1) throw new VerificationError("absence neighbours are not adjacent");
+    return { recordIds: [], provenAbsent: true };
+  });
+
+  const records = new Map<string, EncryptedRecord>();
+  for (const { record, proof } of answer.records) {
+    if (proof.size !== roots.recordsCount || !verifyInclusion(recordLeaf(record), proof, roots.recordsRoot)) {
+      throw new VerificationError(`record ${record.recordId} is not in the committed state`);
+    }
+    if (record.collection === collection) records.set(record.recordId, record);
+  }
+  for (const token of perToken) {
+    for (const id of token.recordIds) {
+      if (!records.has(id)) throw new VerificationError(`server omitted matching record ${id}`);
+    }
+  }
+  return { perToken, records };
+}
+
+/** Fetching one record by id with a proof (or verified absence via the manifest). */
+export function proveRecord(snapshot: Snapshot, collection: string, recordId: string): RecordWithProof | undefined {
+  const list = sortedRecords(snapshot);
+  const i = list.findIndex((r) => r.collection === collection && r.recordId === recordId);
+  if (i < 0) return undefined;
+  return { record: list[i]!, proof: inclusionProof(list.map(recordLeaf), i) };
+}
+
+export function verifyManifest(manifest: Manifest, roots: Roots): void {
+  const actual = rootsOfManifest(manifest);
+  if (
+    !equalBytes(actual.recordsRoot, roots.recordsRoot) ||
+    !equalBytes(actual.indexRoot, roots.indexRoot) ||
+    actual.recordsCount !== roots.recordsCount ||
+    actual.indexCount !== roots.indexCount
+  ) {
+    throw new VerificationError("manifest does not match committed roots");
+  }
+  for (let i = 1; i < manifest.indexLeaves.length; i += 1) {
+    if (compareBytes(manifest.indexLeaves[i - 1]!.tag, manifest.indexLeaves[i]!.tag) >= 0) {
+      throw new VerificationError("index leaves are not strictly sorted");
+    }
+  }
+}
