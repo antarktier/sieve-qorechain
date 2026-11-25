@@ -65,7 +65,7 @@ describe("record encryption", () => {
     expect(() => decryptRecord(key, { ...sealed, recordId: "r2" })).toThrow();
     expect(() => decryptRecord(key, { ...sealed, revision: 0 })).toThrow();
     const flipped = sealed.ciphertext.slice();
-    flipped[0] ^= 1;
+    flipped[0] = flipped[0]! ^ 1;
     expect(() => decryptRecord(key, { ...sealed, ciphertext: flipped })).toThrow();
   });
 

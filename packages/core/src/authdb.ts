@@ -1,4 +1,4 @@
-import { compareBytes, equalBytes, toHex } from "./bytes.ts";
+import { compareBytes, equalBytes, toHex, utf8 } from "./bytes.ts";
 import { inclusionProof, merkleRoot, verifyInclusion, type InclusionProof } from "./merkle.ts";
 import { recordLeaf, type EncryptedRecord } from "./records.ts";
 import {
@@ -32,13 +32,11 @@ export interface Snapshot {
 
 export const emptySnapshot = (): Snapshot => ({ records: new Map(), postings: new Map() });
 
+const keyOrder = (a: { collection: string; recordId: string }, b: { collection: string; recordId: string }) =>
+  compareBytes(utf8(recordKey(a.collection, a.recordId)), utf8(recordKey(b.collection, b.recordId)));
+
 export function sortedRecords(snapshot: Snapshot): EncryptedRecord[] {
-  return [...snapshot.records.values()].sort((a, b) =>
-    compareBytes(
-      new TextEncoder().encode(recordKey(a.collection, a.recordId)),
-      new TextEncoder().encode(recordKey(b.collection, b.recordId)),
-    ),
-  );
+  return [...snapshot.records.values()].sort(keyOrder);
 }
 
 export function sortedIndex(snapshot: Snapshot): IndexEntry[] {
@@ -67,22 +65,34 @@ export interface Roots {
 }
 
 /** Public manifest: everything needed to recompute roots, no plaintext or tokens. */
+export interface ManifestRecord {
+  collection: string;
+  recordId: string;
+  revision: number;
+  leaf: Uint8Array;
+}
+
 export interface Manifest {
-  recordLeaves: Uint8Array[];
+  records: ManifestRecord[];
   indexLeaves: IndexLeafData[];
 }
 
 export function manifestOf(snapshot: Snapshot): Manifest {
   return {
-    recordLeaves: sortedRecords(snapshot).map(recordLeaf),
+    records: sortedRecords(snapshot).map((r) => ({
+      collection: r.collection,
+      recordId: r.recordId,
+      revision: r.revision,
+      leaf: recordLeaf(r),
+    })),
     indexLeaves: sortedIndex(snapshot).map(indexLeafData),
   };
 }
 
 export function rootsOfManifest(manifest: Manifest): Roots {
   return {
-    recordsRoot: merkleRoot(manifest.recordLeaves),
-    recordsCount: manifest.recordLeaves.length,
+    recordsRoot: merkleRoot(manifest.records.map((r) => r.leaf)),
+    recordsCount: manifest.records.length,
     indexRoot: merkleRoot(manifest.indexLeaves.map(leafBytes)),
     indexCount: manifest.indexLeaves.length,
   };
@@ -280,9 +290,45 @@ export function verifyManifest(manifest: Manifest, roots: Roots): void {
   ) {
     throw new VerificationError("manifest does not match committed roots");
   }
+  for (let i = 1; i < manifest.records.length; i += 1) {
+    if (keyOrder(manifest.records[i - 1]!, manifest.records[i]!) >= 0) {
+      throw new VerificationError("manifest records are not strictly sorted");
+    }
+  }
   for (let i = 1; i < manifest.indexLeaves.length; i += 1) {
     if (compareBytes(manifest.indexLeaves[i - 1]!.tag, manifest.indexLeaves[i]!.tag) >= 0) {
       throw new VerificationError("index leaves are not strictly sorted");
     }
   }
+}
+
+/** Client side: applies a mutation to a verified manifest to compute the next roots. */
+export function applyMutationToManifest(manifest: Manifest, mutation: Mutation): Manifest {
+  const records = new Map(manifest.records.map((r) => [recordKey(r.collection, r.recordId), r]));
+  for (const ref of mutation.deleteRecords) {
+    if (!records.delete(recordKey(ref.collection, ref.recordId))) {
+      throw new Error(`cannot delete missing record ${ref.collection}/${ref.recordId}`);
+    }
+  }
+  for (const record of mutation.putRecords) {
+    const key = recordKey(record.collection, record.recordId);
+    const previous = records.get(key);
+    if (previous && record.revision <= previous.revision) {
+      throw new Error(`record ${record.collection}/${record.recordId} revision must increase (was ${previous.revision})`);
+    }
+    if (!previous && record.revision !== 1) throw new Error(`new record ${record.recordId} must start at revision 1`);
+    records.set(key, { collection: record.collection, recordId: record.recordId, revision: record.revision, leaf: recordLeaf(record) });
+  }
+  for (const list of mutation.setPostings) {
+    if (list.tag.length !== 32) throw new Error("posting tag must be 32 bytes");
+  }
+  const index = new Map(manifest.indexLeaves.map((l) => [toHex(l.tag), l]));
+  for (const list of mutation.setPostings) {
+    if (list.entries.length === 0) index.delete(toHex(list.tag));
+    else index.set(toHex(list.tag), indexLeafData(list));
+  }
+  return {
+    records: [...records.values()].sort(keyOrder),
+    indexLeaves: [...index.values()].sort((a, b) => compareBytes(a.tag, b.tag)),
+  };
 }
