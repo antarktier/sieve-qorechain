@@ -5,158 +5,137 @@ import {IQorePQC, PQC_VERIFY, PQC_KEY_STATUS, ML_DSA_87} from "./IQorePQC.sol";
 
 /// @title SieveRegistry
 /// @notice On-chain commitment registry for Sieve encrypted databases. Each database is a
-///         hash chain of state roots; every link is signed with ML-DSA-87 by an authorised
-///         writer and checked here with the QoreChain pqcVerify precompile. Anyone may relay
-///         a signed commit, so the storage server can pay gas without being trusted.
+///         hash chain of state roots. Every link is signed with ML-DSA-87 by an authorised
+///         writer key and checked here with the QoreChain pqcVerify precompile, so anyone
+///         (including the untrusted storage service) can relay a commit and pay its gas.
+/// @dev    Databases are addressed by dbKey = keccak256(utf8(dbId)). Writer keys are
+///         addressed by keyHash = keccak256(ML-DSA-87 public key).
 contract SieveRegistry {
     /// QoreSign off-chain message domain (`messagePqSignBytes`).
     bytes internal constant MESSAGE_PREFIX = "qorechain-msg-v1|qorechain-diana|";
     bytes32 internal constant COMMIT_TAG = bytes32("SIEVE_COMMIT_V1");
     bytes32 internal constant WRITER_TAG = bytes32("SIEVE_WRITER_V1");
-    bytes32 internal constant KEY_TAG = bytes32("SIEVE_KEY_V1");
     uint256 internal constant ML_DSA_87_PUBKEY_LENGTH = 2592;
     uint256 internal constant ML_DSA_87_SIGNATURE_LENGTH = 4627;
 
-    struct Head {
+    struct Info {
         uint64 version;
         uint64 updatedAt;
-        address owner;
+        uint64 writerNonce;
         bytes32 stateRoot;
+        bytes32 ownerKey;
     }
 
-    mapping(bytes32 dbId => Head) private _heads;
-    mapping(bytes32 dbId => mapping(uint64 version => bytes32 root)) private _roots;
-    mapping(bytes32 dbId => mapping(address writer => bool)) public isWriter;
-    mapping(bytes32 dbId => uint64) public writerNonce;
-    /// Keys bound here (proof of possession + account signature) for accounts that have
-    /// not registered a native QoreChain PQC key.
-    mapping(address account => bytes32 keyHash) public boundKey;
+    mapping(bytes32 dbKey => Info) private _info;
+    mapping(bytes32 dbKey => mapping(uint64 version => bytes32 root)) private _roots;
+    mapping(bytes32 dbKey => mapping(bytes32 keyHash => bool)) public isWriter;
 
-    event KeyBound(address indexed account, bytes32 keyHash);
-    event DatabaseCreated(bytes32 indexed dbId, address indexed owner, bytes32 genesisRoot);
+    event DatabaseCreated(bytes32 indexed dbKey, bytes32 indexed ownerKey, bytes32 genesisRoot);
     event Committed(
-        bytes32 indexed dbId, uint64 indexed version, bytes32 stateRoot, bytes32 prevRoot, address indexed writer
+        bytes32 indexed dbKey, uint64 indexed version, bytes32 stateRoot, bytes32 prevRoot, bytes32 indexed writerKey
     );
-    event WriterSet(bytes32 indexed dbId, address indexed writer, bool allowed);
+    event WriterSet(bytes32 indexed dbKey, bytes32 indexed keyHash, bool allowed);
 
     error BadLength();
-    error UnknownKey(address account);
     error BadSignature();
-    error BadAccountSignature();
-    error NotWriter(address writer);
-    error NotOwner();
+    error NotWriter(bytes32 keyHash);
+    error UnknownDatabase();
+    error OwnerIsPermanent();
     error StaleVersion(uint64 expected, uint64 got);
     error BrokenLink(bytes32 expected, bytes32 got);
     error AlreadyExists();
     error PrecompileUnavailable(address precompile);
 
-    function head(bytes32 dbId) external view returns (Head memory) {
-        return _heads[dbId];
+    /// @notice Latest committed version and state root (version 0 = unknown database).
+    function head(bytes32 dbKey) external view returns (uint64 version, bytes32 stateRoot) {
+        Info storage i = _info[dbKey];
+        return (i.version, i.stateRoot);
     }
 
-    function rootAt(bytes32 dbId, uint64 version) external view returns (bytes32) {
-        return _roots[dbId][version];
+    function info(bytes32 dbKey) external view returns (Info memory) {
+        return _info[dbKey];
     }
 
-    function commitMessage(bytes32 dbId, uint64 version, bytes32 stateRoot, bytes32 prevRoot)
+    function rootAt(bytes32 dbKey, uint64 version) external view returns (bytes32) {
+        return _roots[dbKey][version];
+    }
+
+    function commitMessage(bytes32 dbKey, uint64 version, bytes32 stateRoot, bytes32 prevRoot)
         public
         view
         returns (bytes memory)
     {
-        return abi.encode(COMMIT_TAG, dbId, version, stateRoot, prevRoot, address(this), block.chainid);
+        return abi.encode(COMMIT_TAG, dbKey, version, stateRoot, prevRoot, address(this), block.chainid);
     }
 
-    function writerMessage(bytes32 dbId, address writer, bool allowed, uint64 nonce)
+    function writerMessage(bytes32 dbKey, bytes32 keyHash, bool allowed, uint64 nonce)
         public
         view
         returns (bytes memory)
     {
-        return abi.encode(WRITER_TAG, dbId, writer, allowed, nonce, address(this), block.chainid);
+        return abi.encode(WRITER_TAG, dbKey, keyHash, allowed, nonce, address(this), block.chainid);
     }
 
-    function keyMessage(address account, bytes calldata pubkey) public view returns (bytes memory) {
-        return abi.encode(KEY_TAG, account, keccak256(pubkey), address(this), block.chainid);
-    }
-
-    /// @notice Binds an ML-DSA-87 key to an account: the key proves possession and the
-    ///         account's secp256k1 key signs the same message (EIP-191).
-    function bindKey(address account, bytes calldata pubkey, bytes calldata pqSignature, bytes calldata accountSignature)
-        external
-    {
-        if (pubkey.length != ML_DSA_87_PUBKEY_LENGTH) revert BadLength();
-        bytes memory message = keyMessage(account, pubkey);
-        if (!_pqVerify(pubkey, pqSignature, message)) revert BadSignature();
-        if (_recover(keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", keccak256(message))), accountSignature) != account) {
-            revert BadAccountSignature();
-        }
-        bytes32 keyHash = keccak256(pubkey);
-        boundKey[account] = keyHash;
-        emit KeyBound(account, keyHash);
-    }
-
-    /// @notice Appends a signed state root. Version 1 creates the database; its signer
-    ///         becomes the owner and first writer.
+    /// @notice Appends a signed state root. Version 1 creates the database; its signing key
+    ///         becomes the owner key and first writer.
     function commit(
-        bytes32 dbId,
+        bytes32 dbKey,
         uint64 version,
         bytes32 stateRoot,
         bytes32 prevRoot,
-        address writer,
         bytes calldata pubkey,
         bytes calldata signature
     ) external {
-        Head storage h = _heads[dbId];
-        if (version == 1) {
-            if (h.version != 0) revert AlreadyExists();
-            if (prevRoot != bytes32(0)) revert BrokenLink(bytes32(0), prevRoot);
-        } else {
-            if (!isWriter[dbId][writer]) revert NotWriter(writer);
-            if (version != h.version + 1) revert StaleVersion(h.version + 1, version);
-            if (prevRoot != h.stateRoot) revert BrokenLink(h.stateRoot, prevRoot);
-        }
-        _requireKey(writer, pubkey);
-        if (!_pqVerify(pubkey, signature, commitMessage(dbId, version, stateRoot, prevRoot))) revert BadSignature();
-        if (version == 1) {
-            h.owner = writer;
-            isWriter[dbId][writer] = true;
-            emit DatabaseCreated(dbId, writer, stateRoot);
-            emit WriterSet(dbId, writer, true);
-        }
-        h.version = version;
-        h.stateRoot = stateRoot;
-        h.updatedAt = uint64(block.timestamp);
-        _roots[dbId][version] = stateRoot;
-        emit Committed(dbId, version, stateRoot, prevRoot, writer);
-    }
-
-    /// @notice Owner-signed writer authorisation (relayable). Nonce prevents replay.
-    function setWriter(bytes32 dbId, address writer, bool allowed, bytes calldata ownerPubkey, bytes calldata signature)
-        external
-    {
-        Head storage h = _heads[dbId];
-        if (h.owner == address(0)) revert NotOwner();
-        _requireKey(h.owner, ownerPubkey);
-        uint64 nonce = writerNonce[dbId];
-        if (!_pqVerify(ownerPubkey, signature, writerMessage(dbId, writer, allowed, nonce))) revert BadSignature();
-        writerNonce[dbId] = nonce + 1;
-        if (writer == h.owner && !allowed) revert NotOwner();
-        isWriter[dbId][writer] = allowed;
-        emit WriterSet(dbId, writer, allowed);
-    }
-
-    /// @dev Accepts the account's native QoreChain PQC key (registered with proof of
-    ///      possession) or a key bound through `bindKey`.
-    function _requireKey(address account, bytes calldata pubkey) internal view {
         if (pubkey.length != ML_DSA_87_PUBKEY_LENGTH) revert BadLength();
         bytes32 keyHash = keccak256(pubkey);
-        if (boundKey[account] == keyHash) return;
-        (bool ok, bytes memory result) = PQC_KEY_STATUS.staticcall(abi.encodeCall(IQorePQC.pqcKeyStatus, (account)));
-        if (ok && result.length >= 160) {
-            (bool registered, uint8 algorithmId, bytes memory native, bool proven) =
-                abi.decode(result, (bool, uint8, bytes, bool));
-            if (registered && proven && algorithmId == ML_DSA_87 && keccak256(native) == keyHash) return;
+        Info storage i = _info[dbKey];
+        if (version == 1) {
+            if (i.version != 0) revert AlreadyExists();
+            if (prevRoot != bytes32(0)) revert BrokenLink(bytes32(0), prevRoot);
+        } else {
+            if (i.version == 0) revert UnknownDatabase();
+            if (!isWriter[dbKey][keyHash]) revert NotWriter(keyHash);
+            if (version != i.version + 1) revert StaleVersion(i.version + 1, version);
+            if (prevRoot != i.stateRoot) revert BrokenLink(i.stateRoot, prevRoot);
         }
-        revert UnknownKey(account);
+        if (!_pqVerify(pubkey, signature, commitMessage(dbKey, version, stateRoot, prevRoot))) revert BadSignature();
+        if (version == 1) {
+            i.ownerKey = keyHash;
+            isWriter[dbKey][keyHash] = true;
+            emit DatabaseCreated(dbKey, keyHash, stateRoot);
+            emit WriterSet(dbKey, keyHash, true);
+        }
+        i.version = version;
+        i.stateRoot = stateRoot;
+        i.updatedAt = uint64(block.timestamp);
+        _roots[dbKey][version] = stateRoot;
+        emit Committed(dbKey, version, stateRoot, prevRoot, keyHash);
+    }
+
+    /// @notice Owner-signed writer authorisation (relayable). The nonce prevents replay.
+    function setWriter(bytes32 dbKey, bytes32 keyHash, bool allowed, bytes calldata ownerPubkey, bytes calldata signature)
+        external
+    {
+        Info storage i = _info[dbKey];
+        if (i.version == 0) revert UnknownDatabase();
+        if (ownerPubkey.length != ML_DSA_87_PUBKEY_LENGTH || keccak256(ownerPubkey) != i.ownerKey) revert BadSignature();
+        if (keyHash == i.ownerKey && !allowed) revert OwnerIsPermanent();
+        uint64 nonce = i.writerNonce;
+        if (!_pqVerify(ownerPubkey, signature, writerMessage(dbKey, keyHash, allowed, nonce))) revert BadSignature();
+        i.writerNonce = nonce + 1;
+        isWriter[dbKey][keyHash] = allowed;
+        emit WriterSet(dbKey, keyHash, allowed);
+    }
+
+    /// @notice True when `account` has registered exactly this ML-DSA-87 key on QoreChain
+    ///         (MsgRegisterPQCKeyV2 with proof of possession). Lets clients link a member key
+    ///         to a QoreChain account.
+    function isRegisteredTo(address account, bytes calldata pubkey) external view returns (bool) {
+        (bool ok, bytes memory result) = PQC_KEY_STATUS.staticcall(abi.encodeCall(IQorePQC.pqcKeyStatus, (account)));
+        if (!ok || result.length < 160) revert PrecompileUnavailable(PQC_KEY_STATUS);
+        (bool registered, uint8 algorithmId, bytes memory native, bool proven) =
+            abi.decode(result, (bool, uint8, bytes, bool));
+        return registered && proven && algorithmId == ML_DSA_87 && keccak256(native) == keccak256(pubkey);
     }
 
     function _pqVerify(bytes calldata pubkey, bytes calldata signature, bytes memory message)
@@ -166,19 +145,9 @@ contract SieveRegistry {
     {
         if (signature.length != ML_DSA_87_SIGNATURE_LENGTH) return false;
         (bool ok, bytes memory result) = PQC_VERIFY.staticcall(
-            abi.encodeCall(IQorePQC.pqcVerify, (pubkey, signature, abi.encodePacked(MESSAGE_PREFIX, message)))
+            abi.encodeCall(IQorePQC.pqcVerify, (pubkey, signature, bytes.concat(MESSAGE_PREFIX, message)))
         );
         if (!ok || result.length != 32) revert PrecompileUnavailable(PQC_VERIFY);
         return abi.decode(result, (bool));
-    }
-
-    function _recover(bytes32 digest, bytes calldata sig) internal pure returns (address) {
-        if (sig.length != 65) return address(0);
-        bytes32 r = bytes32(sig[0:32]);
-        bytes32 s = bytes32(sig[32:64]);
-        uint8 v = uint8(sig[64]);
-        if (v < 27) v += 27;
-        if (uint256(s) > 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0) return address(0);
-        return ecrecover(digest, v, r, s);
     }
 }

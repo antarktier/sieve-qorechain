@@ -354,3 +354,60 @@ export function parseRecordLeaf(leaf: Uint8Array): LeafIdentity {
   if (at + 12 + 32 !== leaf.length) throw new Error("malformed record leaf");
   return { collection, recordId, revision, epoch };
 }
+
+/** Storage-backed view used by a server that does not hold the whole snapshot in memory. */
+export interface StoredView {
+  manifest: Manifest;
+  /** Posting entries for the given hex tags (only tags present in the manifest are asked for). */
+  postings(tags: string[]): Promise<Map<string, PostingEntry[]>>;
+  /** Encrypted records for (collection, recordId) keys built with `recordKey`. */
+  records(keys: string[]): Promise<Map<string, EncryptedRecord>>;
+}
+
+/**
+ * Server side, storage-backed version of `answerQuery`: same answer, but loads only
+ * the posting lists and records the tokens reach.
+ */
+export async function answerQueryFrom(view: StoredView, collection: string, tokens: Uint8Array[]): Promise<QueryAnswer> {
+  const { indexLeaves, recordLeaves } = view.manifest;
+  const leaves = indexLeaves.map(leafBytes);
+  const positions = tokens.map((token) => {
+    const tag = tokenTag(token);
+    let lo = 0;
+    let hi = indexLeaves.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (compareBytes(indexLeaves[mid]!.tag, tag) < 0) lo = mid + 1;
+      else hi = mid;
+    }
+    const hit = indexLeaves[lo] && equalBytes(indexLeaves[lo]!.tag, tag);
+    return { token, lo, hit };
+  });
+  const entries = await view.postings(positions.filter((p) => p.hit).map((p) => toHex(indexLeaves[p.lo]!.tag)));
+  const ids = new Set<string>();
+  const answers = positions.map(({ token, lo, hit }): TokenAnswer => {
+    if (hit) {
+      const list = entries.get(toHex(indexLeaves[lo]!.tag));
+      if (!list) throw new Error("posting list missing from storage");
+      list.forEach((entry, position) => ids.add(decodePosting(token, position, entry)));
+      return { kind: "present", leafIndex: inclusionProof(leaves, lo), entries: list };
+    }
+    const at = (i: number) =>
+      i >= 0 && i < indexLeaves.length ? { leaf: indexLeaves[i]!, proof: inclusionProof(leaves, i) } : undefined;
+    return { kind: "absent", left: at(lo - 1), right: at(lo) };
+  });
+  const keyIndex = new Map(
+    recordLeaves.map((leaf, i) => {
+      const id = parseRecordLeaf(leaf);
+      return [recordKey(id.collection, id.recordId), i] as const;
+    }),
+  );
+  const wanted = [...ids].map((id) => recordKey(collection, id)).filter((key) => keyIndex.has(key));
+  const loaded = await view.records(wanted);
+  const records: RecordWithProof[] = wanted.map((key) => {
+    const record = loaded.get(key);
+    if (!record) throw new Error(`record ${key} missing from storage`);
+    return { record, proof: inclusionProof(recordLeaves, keyIndex.get(key)!) };
+  });
+  return { tokens: answers, records };
+}

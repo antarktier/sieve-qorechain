@@ -9,8 +9,6 @@ interface Vm {
     function etch(address target, bytes calldata code) external;
     function expectRevert(bytes calldata revertData) external;
     function expectRevert(bytes4 selector) external;
-    function sign(uint256 privateKey, bytes32 digest) external pure returns (uint8 v, bytes32 r, bytes32 s);
-    function addr(uint256 privateKey) external pure returns (address);
 }
 
 contract SieveRegistryTest {
@@ -18,10 +16,6 @@ contract SieveRegistryTest {
     bytes internal constant PREFIX = "qorechain-msg-v1|qorechain-diana|";
     SieveRegistry internal registry;
     bytes32 internal constant DB = keccak256("db");
-    uint256 internal constant OWNER_PK = 0xA11CE;
-    uint256 internal constant WRITER_PK = 0xB0B;
-    address internal owner;
-    address internal writer;
     bytes internal ownerKey;
     bytes internal writerKey;
 
@@ -30,12 +24,8 @@ contract SieveRegistryTest {
         vm.etch(PQC_VERIFY, code);
         vm.etch(PQC_KEY_STATUS, code);
         registry = new SieveRegistry();
-        owner = vm.addr(OWNER_PK);
-        writer = vm.addr(WRITER_PK);
         ownerKey = _key(1);
         writerKey = _key(2);
-        // Owner has a native QoreChain PQC registration; writer binds a key in the registry.
-        MockQorePQC(PQC_KEY_STATUS).setStatus(owner, true, 1, ownerKey, true);
     }
 
     function _key(uint8 seed) internal pure returns (bytes memory key) {
@@ -49,110 +39,125 @@ contract SieveRegistryTest {
         for (uint256 i = 0; i < 32; i++) sig[i] = tag[i];
     }
 
-    function _commit(uint64 version, bytes32 root, bytes32 prev, address who, bytes memory key) internal {
-        bytes memory sig = _sig(key, registry.commitMessage(DB, version, root, prev));
-        registry.commit(DB, version, root, prev, who, key, sig);
+    function _commit(uint64 version, uint256 root, uint256 prev, bytes memory key) internal {
+        bytes memory sig = _sig(key, registry.commitMessage(DB, version, bytes32(root), bytes32(prev)));
+        registry.commit(DB, version, bytes32(root), bytes32(prev), key, sig);
     }
 
-    function _bindWriter() internal {
-        bytes memory message = registry.keyMessage(writer, writerKey);
-        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", keccak256(message)));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(WRITER_PK, digest);
-        registry.bindKey(writer, writerKey, _sig(writerKey, message), abi.encodePacked(r, s, v));
-    }
-
-    function _authorise(address who, bool allowed) internal {
-        uint64 nonce = registry.writerNonce(DB);
-        registry.setWriter(DB, who, allowed, ownerKey, _sig(ownerKey, registry.writerMessage(DB, who, allowed, nonce)));
+    function _authorise(bytes memory key, bool allowed) internal {
+        uint64 nonce = registry.info(DB).writerNonce;
+        bytes32 keyHash = keccak256(key);
+        registry.setWriter(DB, keyHash, allowed, ownerKey, _sig(ownerKey, registry.writerMessage(DB, keyHash, allowed, nonce)));
     }
 
     function testGenesisAndChain() public {
-        _commit(1, bytes32(uint256(11)), bytes32(0), owner, ownerKey);
-        _commit(2, bytes32(uint256(22)), bytes32(uint256(11)), owner, ownerKey);
-        SieveRegistry.Head memory h = registry.head(DB);
-        require(h.version == 2 && h.stateRoot == bytes32(uint256(22)) && h.owner == owner, "head");
+        _commit(1, 11, 0, ownerKey);
+        _commit(2, 22, 11, ownerKey);
+        (uint64 version, bytes32 root) = registry.head(DB);
+        require(version == 2 && root == bytes32(uint256(22)), "head");
+        require(registry.info(DB).ownerKey == keccak256(ownerKey), "owner");
         require(registry.rootAt(DB, 1) == bytes32(uint256(11)), "history");
     }
 
+    function testUnknownDatabaseHeadIsZero() public view {
+        (uint64 version, bytes32 root) = registry.head(keccak256("none"));
+        require(version == 0 && root == bytes32(0), "empty");
+    }
+
     function testRejectsDuplicateGenesis() public {
-        _commit(1, bytes32(uint256(11)), bytes32(0), owner, ownerKey);
-        bytes memory sig = _sig(ownerKey, registry.commitMessage(DB, 1, bytes32(uint256(99)), bytes32(0)));
+        _commit(1, 11, 0, ownerKey);
+        bytes memory sig = _sig(writerKey, registry.commitMessage(DB, 1, bytes32(uint256(99)), bytes32(0)));
         vm.expectRevert(SieveRegistry.AlreadyExists.selector);
-        registry.commit(DB, 1, bytes32(uint256(99)), bytes32(0), owner, ownerKey, sig);
+        registry.commit(DB, 1, bytes32(uint256(99)), bytes32(0), writerKey, sig);
     }
 
     function testRejectsRollbackAndFork() public {
-        _commit(1, bytes32(uint256(11)), bytes32(0), owner, ownerKey);
-        _commit(2, bytes32(uint256(22)), bytes32(uint256(11)), owner, ownerKey);
+        _commit(1, 11, 0, ownerKey);
+        _commit(2, 22, 11, ownerKey);
         bytes memory stale = _sig(ownerKey, registry.commitMessage(DB, 2, bytes32(uint256(33)), bytes32(uint256(11))));
         vm.expectRevert(abi.encodeWithSelector(SieveRegistry.StaleVersion.selector, uint64(3), uint64(2)));
-        registry.commit(DB, 2, bytes32(uint256(33)), bytes32(uint256(11)), owner, ownerKey, stale);
+        registry.commit(DB, 2, bytes32(uint256(33)), bytes32(uint256(11)), ownerKey, stale);
         bytes memory fork = _sig(ownerKey, registry.commitMessage(DB, 3, bytes32(uint256(33)), bytes32(uint256(11))));
-        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.BrokenLink.selector, bytes32(uint256(22)), bytes32(uint256(11))));
-        registry.commit(DB, 3, bytes32(uint256(33)), bytes32(uint256(11)), owner, ownerKey, fork);
+        vm.expectRevert(
+            abi.encodeWithSelector(SieveRegistry.BrokenLink.selector, bytes32(uint256(22)), bytes32(uint256(11)))
+        );
+        registry.commit(DB, 3, bytes32(uint256(33)), bytes32(uint256(11)), ownerKey, fork);
     }
 
     function testRejectsForgedSignature() public {
         bytes memory sig = _sig(writerKey, registry.commitMessage(DB, 1, bytes32(uint256(11)), bytes32(0)));
         vm.expectRevert(SieveRegistry.BadSignature.selector);
-        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), owner, ownerKey, sig);
+        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), ownerKey, sig);
     }
 
-    function testRejectsSignatureForOtherVersion() public {
-        _commit(1, bytes32(uint256(11)), bytes32(0), owner, ownerKey);
+    function testSignatureIsBoundToVersionAndLink() public {
+        _commit(1, 11, 0, ownerKey);
         bytes memory sig = _sig(ownerKey, registry.commitMessage(DB, 1, bytes32(uint256(22)), bytes32(uint256(11))));
         vm.expectRevert(SieveRegistry.BadSignature.selector);
-        registry.commit(DB, 2, bytes32(uint256(22)), bytes32(uint256(11)), owner, ownerKey, sig);
+        registry.commit(DB, 2, bytes32(uint256(22)), bytes32(uint256(11)), ownerKey, sig);
     }
 
-    function testRejectsUnknownKey() public {
-        bytes memory sig = _sig(writerKey, registry.commitMessage(DB, 1, bytes32(uint256(11)), bytes32(0)));
-        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.UnknownKey.selector, writer));
-        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), writer, writerKey, sig);
+    function testSignatureIsBoundToRegistry() public {
+        SieveRegistry other = new SieveRegistry();
+        bytes memory sig = _sig(ownerKey, other.commitMessage(DB, 1, bytes32(uint256(11)), bytes32(0)));
+        vm.expectRevert(SieveRegistry.BadSignature.selector);
+        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), ownerKey, sig);
     }
 
-    function testUnprovenNativeKeyIsRejected() public {
-        MockQorePQC(PQC_KEY_STATUS).setStatus(owner, true, 1, ownerKey, false);
-        bytes memory sig = _sig(ownerKey, registry.commitMessage(DB, 1, bytes32(uint256(11)), bytes32(0)));
-        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.UnknownKey.selector, owner));
-        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), owner, ownerKey, sig);
+    function testRejectsBadKeyLength() public {
+        vm.expectRevert(SieveRegistry.BadLength.selector);
+        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), hex"01", new bytes(4627));
     }
 
     function testWriterLifecycle() public {
-        _commit(1, bytes32(uint256(11)), bytes32(0), owner, ownerKey);
-        _bindWriter();
+        _commit(1, 11, 0, ownerKey);
+        bytes32 writerHash = keccak256(writerKey);
         bytes memory sig = _sig(writerKey, registry.commitMessage(DB, 2, bytes32(uint256(22)), bytes32(uint256(11))));
-        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.NotWriter.selector, writer));
-        registry.commit(DB, 2, bytes32(uint256(22)), bytes32(uint256(11)), writer, writerKey, sig);
-        _authorise(writer, true);
-        registry.commit(DB, 2, bytes32(uint256(22)), bytes32(uint256(11)), writer, writerKey, sig);
-        _authorise(writer, false);
+        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.NotWriter.selector, writerHash));
+        registry.commit(DB, 2, bytes32(uint256(22)), bytes32(uint256(11)), writerKey, sig);
+        _authorise(writerKey, true);
+        registry.commit(DB, 2, bytes32(uint256(22)), bytes32(uint256(11)), writerKey, sig);
+        _authorise(writerKey, false);
         bytes memory next = _sig(writerKey, registry.commitMessage(DB, 3, bytes32(uint256(33)), bytes32(uint256(22))));
-        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.NotWriter.selector, writer));
-        registry.commit(DB, 3, bytes32(uint256(33)), bytes32(uint256(22)), writer, writerKey, next);
+        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.NotWriter.selector, writerHash));
+        registry.commit(DB, 3, bytes32(uint256(33)), bytes32(uint256(22)), writerKey, next);
     }
 
-    function testWriterAuthorisationCannotBeReplayed() public {
-        _commit(1, bytes32(uint256(11)), bytes32(0), owner, ownerKey);
-        bytes memory sig = _sig(ownerKey, registry.writerMessage(DB, writer, true, 0));
-        registry.setWriter(DB, writer, true, ownerKey, sig);
-        _authorise(writer, false);
+    function testOnlyOwnerAuthorisesAndCannotBeReplayed() public {
+        _commit(1, 11, 0, ownerKey);
+        bytes32 writerHash = keccak256(writerKey);
+        bytes memory byWriter = _sig(writerKey, registry.writerMessage(DB, writerHash, true, 0));
         vm.expectRevert(SieveRegistry.BadSignature.selector);
-        registry.setWriter(DB, writer, true, ownerKey, sig);
+        registry.setWriter(DB, writerHash, true, writerKey, byWriter);
+        bytes memory sig = _sig(ownerKey, registry.writerMessage(DB, writerHash, true, 0));
+        registry.setWriter(DB, writerHash, true, ownerKey, sig);
+        _authorise(writerKey, false);
+        vm.expectRevert(SieveRegistry.BadSignature.selector);
+        registry.setWriter(DB, writerHash, true, ownerKey, sig);
     }
 
-    function testBindKeyNeedsAccountSignature() public {
-        bytes memory message = registry.keyMessage(writer, writerKey);
-        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", keccak256(message)));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(OWNER_PK, digest);
-        vm.expectRevert(SieveRegistry.BadAccountSignature.selector);
-        registry.bindKey(writer, writerKey, _sig(writerKey, message), abi.encodePacked(r, s, v));
+    function testOwnerCannotBeRemoved() public {
+        _commit(1, 11, 0, ownerKey);
+        bytes32 ownerHash = keccak256(ownerKey);
+        bytes memory sig = _sig(ownerKey, registry.writerMessage(DB, ownerHash, false, 0));
+        vm.expectRevert(SieveRegistry.OwnerIsPermanent.selector);
+        registry.setWriter(DB, ownerHash, false, ownerKey, sig);
+    }
+
+    function testRegisteredKeyLink() public {
+        address account = address(0xBEEF);
+        require(!registry.isRegisteredTo(account, ownerKey), "unregistered");
+        MockQorePQC(PQC_KEY_STATUS).setStatus(account, true, 1, ownerKey, false);
+        require(!registry.isRegisteredTo(account, ownerKey), "unproven");
+        MockQorePQC(PQC_KEY_STATUS).setStatus(account, true, 1, ownerKey, true);
+        require(registry.isRegisteredTo(account, ownerKey), "registered");
+        require(!registry.isRegisteredTo(account, writerKey), "other key");
     }
 
     function testMissingPrecompileReverts() public {
         vm.etch(PQC_VERIFY, hex"");
         bytes memory sig = _sig(ownerKey, registry.commitMessage(DB, 1, bytes32(uint256(11)), bytes32(0)));
         vm.expectRevert(abi.encodeWithSelector(SieveRegistry.PrecompileUnavailable.selector, PQC_VERIFY));
-        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), owner, ownerKey, sig);
+        registry.commit(DB, 1, bytes32(uint256(11)), bytes32(0), ownerKey, sig);
     }
 }

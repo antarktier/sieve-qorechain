@@ -52,6 +52,20 @@
         "@qorechain/qoresign": "0.2.0",
       },
     },
+    "packages/sdk": {
+      "name": "@sieve/sdk",
+      "version": "0.1.0",
+      "bin": {
+        "sieve": "./src/cli.ts",
+      },
+      "dependencies": {
+        "@noble/hashes": "2.4.0",
+        "@qorechain/pqc": "0.2.3",
+        "@qorechain/qoreseal": "0.1.0",
+        "@sieve/core": "workspace:*",
+        "viem": "^2.58.6",
+      },
+    },
   },
   "packages": {
     "@adraffy/ens-normalize": ["@adraffy/ens-normalize@1.11.1", "", {}, "sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ=="],
@@ -205,6 +219,8 @@
     "@sieve/app": ["@sieve/app@workspace:app"],
 
     "@sieve/core": ["@sieve/core@workspace:packages/core"],
+
+    "@sieve/sdk": ["@sieve/sdk@workspace:packages/sdk"],
 
     "@tailwindcss/node": ["@tailwindcss/node@4.3.5", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5", "enhanced-resolve": "^5.24.5", "jiti": "^2.7.0", "lightningcss": "1.33.0", "magic-string": "^1.1.0", "source-map-js": "^1.2.1", "tailwindcss": "4.3.5" } }, "sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g=="],
 
