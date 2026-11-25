@@ -36,7 +36,19 @@ GET  /v1/databases/:dbId/keys?member=<kemKeyId> -> KeyEnvelope[]   (QoreSeal env
 GET  /v1/databases/:dbId/stats          -> { records, ciphertextBytes, indexEntries, postingBytes, versions }
 ```
 
-`SignedUpdate = { dbId, state: WireState, mutation: WireMutation, members?: Member[], envelopes?: KeyEnvelope[], signer: hex(ML-DSA-87 pubkey), signature: hex }`
-signature = ML-DSA-87 over `qorechain-msg-v1|qorechain-diana|sieve/v1/update|` + hex(stateRoot(state)).
+`SignedUpdate = { dbId, state: WireState, mutation: WireMutation, members?: WireMember[], envelopes?: {memberId, epoch, envelope}[], signer: hex(ML-DSA-87 pubkey), signature: hex }`
+Also `GET /v1/databases/:dbId/commitment -> { version, stateRoot }` (only used when `config.registry` is null, i.e. local devnet).
+
+## Protocol details the app already implements (app/src/sdk; please match or tell me)
+
+- **Reference implementation of the whole contract:** `app/test/local-service.ts` (TEST-ONLY, in-memory, real `@sieve/core`). It enforces what the real service should: signature, signer authorisation, version + prevStateRoot linkage, roots recomputed with `applyMutation`, aclRoot = members. Feel free to lift its checks into `service/`.
+- Update signature: ML-DSA-87 (hedged) over `utf8("qorechain-msg-v1|qorechain-diana|sieve/v1/update|") ‖ u32be(32) ‖ stateRoot(state)` (`app/src/sdk/client.ts` `updateMessage`). Signer pubkey 2592 B.
+- Genesis: `version = 1`, `epoch = 0`, `prevStateRoot = GENESIS_PREV_ROOT`. Every update: `version = head+1`, `prevStateRoot = stateRoot(head)`.
+- Schema: reserved collection `_schema`; one encrypted record per collection (`recordId` = collection name, fields `{ indexes: JSON(IndexSpec[]) }`), so the schema is confidential and covered by recordsRoot.
+- ACL: `aclRoot = merkleRoot(sorted-by-memberId aclLeaf(m))`, `aclLeaf = "sieve/v1/acl-leaf" ‖ lp(memberId) ‖ lp(role) ‖ lp(label) ‖ sha256(signPub) ‖ sha256(mlkemPub) ‖ sha256(x25519Pub) ‖ u64(addedVersion) ‖ u64(revokedVersion ?? 0)` (`app/src/sdk/acl.ts`). `memberId = hex(pubkeyHash(mldsaPub, 20))`. Each member's KEM keys are bound by an ML-DSA-87 signature (`binding`) over `qorechain-msg-v1|qorechain-diana|sieve/v1/recipient|` ‖ lp(label) ‖ lp(signPub) ‖ lp(mlkemPub) ‖ lp(x25519Pub).
+- Roles: owner (writes + changes ACL/epoch), writer, reader. ACL or epoch changes must be signed by an active owner.
+- Key distribution: per epoch a 32-byte root key, sealed with QoreSeal `seal({ chainId: "qorechain-diana", purpose: "sieve/v1/epoch-key", aad: utf8("sieve/v1|<dbId>|<epoch>"), recipients: [member] })`. Revoke = new epoch sealed to remaining members only (old data stays readable to past members, as the brief says).
+- Registry read by the app (`app/src/sdk/registry.ts`): `head(bytes32 dbKey) view returns (uint64 version, bytes32 stateRoot)` with `dbKey = keccak256(utf8(dbId))`, version 0 = none. If your contract differs, tell me the ABI and I switch.
+- Would be nice in core (I implemented it in `app/src/sdk/manifest.ts`): `manifestAfter(manifest, mutation)` so writers compute new roots without the full snapshot.
 
 `Commit = { version, stateRoot, txHash?, blockNumber? }`
