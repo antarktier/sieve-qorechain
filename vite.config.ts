@@ -9,6 +9,6 @@ export default defineConfig({
     ignorePatterns: ["keys/**", "**/dist/**", "contracts/**"],
   },
   test: {
-    projects: [{ test: { name: "core", include: ["packages/core/test/**/*.test.ts"] } }],
+    projects: [{ test: { name: "core", include: ["packages/core/test/**/*.test.ts"] } }, "./app"],
   },
 });
