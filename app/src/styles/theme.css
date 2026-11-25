@@ -1,7 +1,7 @@
 /* Tailwind CSS v4 utilities without preflight so Recall / Hyge base tokens stay intact */
-@import 'tailwindcss/theme.css' layer(theme);
-@import 'tailwindcss/utilities.css' layer(utilities);
-@import './tokens.css';
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./tokens.css";
 
 * {
   box-sizing: border-box;
@@ -241,7 +241,7 @@ kbd,
   white-space: nowrap;
 }
 
-.segments button[aria-selected='true'] {
+.segments button[aria-selected="true"] {
   background: var(--surface);
   color: var(--ink);
   font-weight: 600;
@@ -273,12 +273,12 @@ kbd,
   font-variant-numeric: tabular-nums;
 }
 
-.chips button[aria-checked='true'] {
+.chips button[aria-checked="true"] {
   background: var(--accent);
   color: var(--on-accent);
 }
 
-.chips button[aria-checked='true'] span {
+.chips button[aria-checked="true"] span {
   color: inherit;
   opacity: 0.78;
 }
@@ -377,7 +377,7 @@ kbd,
 }
 
 .switch::after {
-  content: '';
+  content: "";
   position: absolute;
   top: 2px;
   left: 2px;
@@ -463,7 +463,8 @@ kbd,
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: calc(20px + var(--safe-top)) 12px calc(16px + var(--safe-bottom)) calc(12px + var(--safe-left));
+  padding: calc(20px + var(--safe-top)) 12px calc(16px + var(--safe-bottom))
+    calc(12px + var(--safe-left));
   border-right: 1px solid var(--line);
   background: var(--bg);
 }
@@ -622,7 +623,8 @@ main {
   }
   .sidebar {
     position: fixed;
-    inset: auto calc(var(--gutter) + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
+    inset: auto calc(var(--gutter) + var(--safe-right)) calc(8px + var(--safe-bottom))
+      calc(var(--gutter) + var(--safe-left));
     z-index: 40;
     height: auto;
     flex-direction: row;
@@ -664,8 +666,8 @@ main {
     white-space: nowrap;
   }
   .workspace {
-    padding: calc(14px + var(--safe-top)) calc(var(--gutter) + var(--safe-right)) calc(var(--tabbar) + 24px + var(--safe-bottom))
-      calc(var(--gutter) + var(--safe-left));
+    padding: calc(14px + var(--safe-top)) calc(var(--gutter) + var(--safe-right))
+      calc(var(--tabbar) + 24px + var(--safe-bottom)) calc(var(--gutter) + var(--safe-left));
   }
 }
 
@@ -888,7 +890,7 @@ button.row:hover {
 }
 
 .bar-slot > span:empty::before {
-  content: '\00a0';
+  content: "\00a0";
 }
 
 .bar {
@@ -968,7 +970,7 @@ button.row:hover {
 }
 
 .disclosure summary::after {
-  content: '';
+  content: "";
   width: 8px;
   height: 8px;
   border-right: 2px solid var(--muted);

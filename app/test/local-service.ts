@@ -54,7 +54,11 @@ interface Db {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "content-type" },
+    headers: {
+      "content-type": "application/json",
+      "access-control-allow-origin": "*",
+      "access-control-allow-headers": "content-type",
+    },
   });
 
 export function createLocalService(now: () => number = () => Math.floor(Date.now() / 1000)) {
@@ -67,21 +71,28 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
     const expectedVersion = head ? head.state.version + 1 : 1;
     if (state.version !== expectedVersion) throw new Error(`version must be ${expectedVersion}`);
     const prev = head ? stateRoot(head.state) : GENESIS_PREV_ROOT;
-    if (!equalBytes(state.prevStateRoot, prev)) throw new Error("prevStateRoot does not link to the head");
+    if (!equalBytes(state.prevStateRoot, prev))
+      throw new Error("prevStateRoot does not link to the head");
     const signer = bytes(update.signer, "signer", 2592);
-    if (!verify(signer, updateMessage(state), bytes(update.signature, "signature"))) throw new Error("invalid ML-DSA-87 signature");
-    const members = update.members ? update.members.map((m: WireMember) => decodeMember(m)) : (db?.members ?? []);
+    if (!verify(signer, updateMessage(state), bytes(update.signature, "signature")))
+      throw new Error("invalid ML-DSA-87 signature");
+    const members = update.members
+      ? update.members.map((m: WireMember) => decodeMember(m))
+      : (db?.members ?? []);
     if (update.members) verifyMembers(members);
-    if (!equalBytes(aclRoot(members), state.aclRoot)) throw new Error("aclRoot does not match members");
+    if (!equalBytes(aclRoot(members), state.aclRoot))
+      throw new Error("aclRoot does not match members");
     const authority = head ? db!.members : members;
     const author = authority.find((m) => equalBytes(m.signPublicKey, signer));
     if (!author || !canWrite(author)) throw new Error("signer may not write");
     const aclChanged = !!head && !equalBytes(head.state.aclRoot, state.aclRoot);
-    if ((aclChanged || (head && state.epoch !== head.state.epoch)) && !canAdmin(author)) throw new Error("only owners change access");
+    if ((aclChanged || (head && state.epoch !== head.state.epoch)) && !canAdmin(author))
+      throw new Error("only owners change access");
     if (head && state.epoch < head.state.epoch) throw new Error("epoch cannot decrease");
     const mutation = decodeMutation(update.mutation);
     for (const r of mutation.putRecords) {
-      if (r.dbId !== state.dbId || r.epoch !== state.epoch) throw new Error("records must use the current epoch");
+      if (r.dbId !== state.dbId || r.epoch !== state.epoch)
+        throw new Error("records must use the current epoch");
     }
     const snapshot = applyMutation(head?.snapshot ?? emptySnapshot(), mutation);
     const roots = rootsOf(snapshot);
@@ -113,7 +124,12 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
     return { db: next, version };
   }
 
-  const commit = (v: Version) => ({ version: v.state.version, stateRoot: toHex(stateRoot(v.state)), txHash: null, blockNumber: null });
+  const commit = (v: Version) => ({
+    version: v.state.version,
+    stateRoot: toHex(stateRoot(v.state)),
+    txHash: null,
+    blockNumber: null,
+  });
   const summary = (dbId: string, db: Db) => ({
     dbId,
     head: encodeState(db.versions.at(-1)!.state),
@@ -132,13 +148,22 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
     try {
       if (parts[0] !== "v1") return json({ error: "not found" }, 404);
       if (parts[1] === "config") {
-        return json({ chainId: "qorechain-diana", evmChainId: 9800, evmRpc: "", explorer: "https://explore.qore.network", registry: null, network: "local" });
+        return json({
+          chainId: "qorechain-diana",
+          evmChainId: 9800,
+          evmRpc: "",
+          explorer: "https://explore.qore.network",
+          registry: null,
+          network: "local",
+        });
       }
       if (parts[1] !== "databases") return json({ error: "not found" }, 404);
-      if (parts.length === 2 && request.method === "GET") return json([...dbs].map(([id, db]) => summary(id, db)));
+      if (parts.length === 2 && request.method === "GET")
+        return json([...dbs].map(([id, db]) => summary(id, db)));
       if (parts.length === 2 && request.method === "POST") {
         const update = (await request.json()) as SignedUpdate;
-        if (dbs.has(update.dbId)) return json({ error: `database ${update.dbId} already exists` }, 409);
+        if (dbs.has(update.dbId))
+          return json({ error: `database ${update.dbId} already exists` }, 409);
         const { db, version } = apply(undefined, update);
         dbs.set(update.dbId, db);
         return json(commit(version));
@@ -146,10 +171,15 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
       const dbId = parts[2]!;
       const db = dbs.get(dbId);
       if (!db) return json({ error: `database ${dbId} not found` }, 404);
-      const served = attacks.rollback && db.versions.length > 1 ? db.versions.at(-2)! : db.versions.at(-1)!;
+      const served =
+        attacks.rollback && db.versions.length > 1 ? db.versions.at(-2)! : db.versions.at(-1)!;
       const route = parts[3];
       if (!route) return json({ ...summary(dbId, db), head: encodeState(served.state) });
-      if (route === "commitment") return json({ version: db.versions.at(-1)!.state.version, stateRoot: toHex(stateRoot(db.versions.at(-1)!.state)) });
+      if (route === "commitment")
+        return json({
+          version: db.versions.at(-1)!.state.version,
+          stateRoot: toHex(stateRoot(db.versions.at(-1)!.state)),
+        });
       if (route === "versions") {
         return json(
           [...db.versions].reverse().map((v) => ({
@@ -167,7 +197,10 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
         const want = url.searchParams.get("version");
         const v = want ? db.versions.find((x) => x.state.version === Number(want)) : served;
         if (!v) return json({ error: "version not found" }, 404);
-        return json({ state: encodeState(v.state), manifest: encodeManifest(manifestOf(v.snapshot)) });
+        return json({
+          state: encodeState(v.state),
+          manifest: encodeManifest(manifestOf(v.snapshot)),
+        });
       }
       if (route === "records") {
         const collection = url.searchParams.get("collection") ?? "";
@@ -175,14 +208,20 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
         if (attacks.omitRecord) records = records.slice(1);
         return json({
           state: encodeState(served.state),
-          records: records.map((r) => encodeRecordWithProof(proveRecord(served.snapshot, collection, r.recordId)!)),
+          records: records.map((r) =>
+            encodeRecordWithProof(proveRecord(served.snapshot, collection, r.recordId)!),
+          ),
         });
       }
       if (route === "query" && request.method === "POST") {
         const body = (await request.json()) as { collection: string; tokens: string[] };
-        const answer = answerQuery(served.snapshot, body.tokens.map((t) => bytes(t, "token", 32)));
+        const answer = answerQuery(
+          served.snapshot,
+          body.tokens.map((t) => bytes(t, "token", 32)),
+        );
         if (attacks.dropPosting) {
-          for (const t of answer.tokens) if (t.kind === "present" && t.entries.length > 0) t.entries = t.entries.slice(1);
+          for (const t of answer.tokens)
+            if (t.kind === "present" && t.entries.length > 0) t.entries = t.entries.slice(1);
         }
         return json({ state: encodeState(served.state), answer: encodeQueryAnswer(answer) });
       }
@@ -202,7 +241,10 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
           records: records.length,
           ciphertextBytes: records.reduce((n, r) => n + r.ciphertext.length + r.nonce.length, 0),
           indexEntries: postings.reduce((n, p) => n + p.entries.length, 0),
-          postingBytes: postings.reduce((n, p) => n + p.entries.reduce((m, e) => m + e.label.length + e.value.length, 0), 0),
+          postingBytes: postings.reduce(
+            (n, p) => n + p.entries.reduce((m, e) => m + e.label.length + e.value.length, 0),
+            0,
+          ),
           versions: db.versions.length,
         });
       }
@@ -212,7 +254,12 @@ export function createLocalService(now: () => number = () => Math.floor(Date.now
     }
   }
 
-  return { handle, attacks, dbs, members: (dbId: string) => dbs.get(dbId)?.members.map(encodeMember) };
+  return {
+    handle,
+    attacks,
+    dbs,
+    members: (dbId: string) => dbs.get(dbId)?.members.map(encodeMember),
+  };
 }
 
 export type LocalService = ReturnType<typeof createLocalService>;

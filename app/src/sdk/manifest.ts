@@ -54,7 +54,8 @@ export function manifestAfter(manifest: Manifest, mutation: Mutation): Manifest 
       throw new Error(`cannot delete missing record ${d.collection}/${d.recordId}`);
     }
   }
-  for (const r of mutation.putRecords) records.set(recordKey(r.collection, r.recordId), recordLeaf(r));
+  for (const r of mutation.putRecords)
+    records.set(recordKey(r.collection, r.recordId), recordLeaf(r));
 
   const index = new Map(manifest.indexLeaves.map((l) => [toHex(l.tag), l]));
   for (const list of mutation.setPostings) {

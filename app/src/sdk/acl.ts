@@ -37,7 +37,8 @@ export function aclLeaf(m: Member): Uint8Array {
 export const sortMembers = (members: Member[]): Member[] =>
   [...members].sort((a, b) => (a.memberId < b.memberId ? -1 : a.memberId > b.memberId ? 1 : 0));
 
-export const aclRoot = (members: Member[]): Uint8Array => merkleRoot(sortMembers(members).map(aclLeaf));
+export const aclRoot = (members: Member[]): Uint8Array =>
+  merkleRoot(sortMembers(members).map(aclLeaf));
 
 /** Checks every member's binding signature and id. Throws on the first bad binding. */
 export function verifyMembers(members: Member[]): void {
@@ -45,7 +46,8 @@ export function verifyMembers(members: Member[]): void {
   for (const m of members) {
     if (seen.has(m.memberId)) throw new Error(`member ${m.memberId} listed twice`);
     seen.add(m.memberId);
-    if (memberIdOf(m.signPublicKey) !== m.memberId) throw new Error(`member ${m.label} id does not match its key`);
+    if (memberIdOf(m.signPublicKey) !== m.memberId)
+      throw new Error(`member ${m.label} id does not match its key`);
     if (!verifyRecipientCard(m)) throw new Error(`member ${m.label} key binding is invalid`);
   }
 }

@@ -8,12 +8,20 @@ import { createLocalService } from "./local-service.ts";
 
 function setup() {
   const service = createLocalService();
-  const api = httpApi("http://sieve.test", (input, init) => service.handle(new Request(input as string, init)));
+  const api = httpApi("http://sieve.test", (input, init) =>
+    service.handle(new Request(input, init)),
+  );
   const make = (label: string) => new SieveClient(api, newIdentity(label), serviceRegistry(api));
   return { service, api, make };
 }
 
-const patients = { name: "patients", indexes: [{ field: "ward", mode: "exact" as const }, { field: "notes", mode: "keyword" as const }] };
+const patients = {
+  name: "patients",
+  indexes: [
+    { field: "ward", mode: "exact" as const },
+    { field: "notes", mode: "keyword" as const },
+  ],
+};
 
 describe("Sieve engine against the local service", () => {
   test("creates, writes, queries with proofs, edits and deletes", async () => {
@@ -22,7 +30,11 @@ describe("Sieve engine against the local service", () => {
     const s = await owner.createDatabase("clinic", patients);
     expect(s.collections.map((c) => c.name)).toEqual(["patients"]);
     await s.write("patients", [
-      { type: "put", recordId: "p1", fields: { name: "Lin", ward: "B2", notes: "Chest pain, stable" } },
+      {
+        type: "put",
+        recordId: "p1",
+        fields: { name: "Lin", ward: "B2", notes: "Chest pain, stable" },
+      },
       { type: "put", recordId: "p2", fields: { name: "Chen", ward: "B2", notes: "Fracture" } },
       { type: "put", recordId: "p3", fields: { name: "Wu", ward: "C1", notes: "chest infection" } },
     ]);
@@ -68,7 +80,9 @@ describe("Sieve engine against the local service", () => {
     await expect(s.list("patients")).rejects.toThrow(/omitted/);
     service.attacks.omitRecord = false;
     service.attacks.dropPosting = true;
-    await expect(s.query("patients", [{ field: "ward", mode: "exact", term: "X" }])).rejects.toThrow(/incomplete|not in the committed/);
+    await expect(
+      s.query("patients", [{ field: "ward", mode: "exact", term: "X" }]),
+    ).rejects.toThrow(/incomplete|not in the committed/);
     service.attacks.dropPosting = false;
     service.attacks.rollback = true;
     await expect(owner.open("ledger")).rejects.toThrow(/Rollback detected/);
@@ -90,7 +104,10 @@ describe("Sieve engine against the local service", () => {
     expect(s.head.state.epoch).toBe(1);
     await s.write("patients", [{ type: "put", recordId: "new", fields: { ward: "A" } }]);
     const hits = await s.query("patients", [{ field: "ward", mode: "exact", term: "A" }]);
-    expect(hits.rows.map((r) => [r.recordId, r.epoch])).toEqual([["new", 1], ["old", 0]]);
+    expect(hits.rows.map((r) => [r.recordId, r.epoch])).toEqual([
+      ["new", 1],
+      ["old", 0],
+    ]);
     const revoked = await reader.open("shared");
     expect(revoked.keys.has(1)).toBe(false);
     await expect(revoked.list("patients")).rejects.toThrow(/epoch 1/);

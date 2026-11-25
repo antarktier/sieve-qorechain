@@ -7,7 +7,11 @@ export default defineConfig({
     target: "es2022",
     rolldownOptions: {
       onwarn(warning, warn) {
-        if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.id?.includes("/@base-ui/")) return;
+        if (
+          warning.code === "MODULE_LEVEL_DIRECTIVE" &&
+          /\/(?:@base-ui|lucide-react)\//.test(warning.id ?? "")
+        )
+          return;
         warn(warning);
       },
       output: {

@@ -186,7 +186,10 @@ export interface WirePosting {
   value: string;
 }
 
-const encodePosting = (p: PostingEntry): WirePosting => ({ label: hex(p.label), value: hex(p.value) });
+const encodePosting = (p: PostingEntry): WirePosting => ({
+  label: hex(p.label),
+  value: hex(p.value),
+});
 
 function decodePosting(value: Json): PostingEntry {
   const o = obj(value, "posting");
@@ -299,7 +302,11 @@ const encodeSide = (s: { leaf: IndexLeafData; proof: InclusionProof } | undefine
 export const encodeQueryAnswer = (a: QueryAnswer): WireQueryAnswer => ({
   tokens: a.tokens.map((t): WireTokenAnswer => {
     if (t.kind === "present") {
-      return { kind: "present", leafIndex: encodeProof(t.leafIndex), entries: t.entries.map(encodePosting) };
+      return {
+        kind: "present",
+        leafIndex: encodeProof(t.leafIndex),
+        entries: t.entries.map(encodePosting),
+      };
     }
     const out: WireTokenAnswer = { kind: "absent" };
     const left = encodeSide(t.left);

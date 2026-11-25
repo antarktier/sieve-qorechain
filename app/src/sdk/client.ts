@@ -37,20 +37,52 @@ import {
   type Roots,
   type WriteOp,
 } from "@sieve/core";
-import { aclRoot, canAdmin, canWrite, memberFromCard, sortMembers, verifyMembers, type Member, type Role } from "./acl.ts";
-import { encodeMember, type KeyEnvelope, type SieveApi, type SignedUpdate, type VersionEntry } from "./api.ts";
-import { CHAIN_ID, recipientCardOf, sieveMessage, sign, verify, type Identity, type RecipientCard } from "./identity.ts";
+import {
+  aclRoot,
+  canAdmin,
+  canWrite,
+  memberFromCard,
+  sortMembers,
+  verifyMembers,
+  type Member,
+  type Role,
+} from "./acl.ts";
+import {
+  encodeMember,
+  type KeyEnvelope,
+  type SieveApi,
+  type SignedUpdate,
+  type VersionEntry,
+} from "./api.ts";
+import {
+  CHAIN_ID,
+  recipientCardOf,
+  sieveMessage,
+  sign,
+  verify,
+  type Identity,
+  type RecipientCard,
+} from "./identity.ts";
 import { manifestAfter, parseRecordLeaf } from "./manifest.ts";
 import type { PerfLog, PerfOp } from "./perf.ts";
 import type { CommitmentSource } from "./registry.ts";
-import { decodeQueryAnswer, decodeState, encodeMutation, encodeQueryAnswer, encodeState, hex, WireError } from "./wire.ts";
+import {
+  decodeQueryAnswer,
+  decodeState,
+  encodeMutation,
+  encodeQueryAnswer,
+  encodeState,
+  hex,
+  WireError,
+} from "./wire.ts";
 
 export const SCHEMA_COLLECTION = "_schema";
 const ENVELOPE_PURPOSE = "sieve/v1/epoch-key";
 const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]{0,47}$/;
 
-export const updateMessage = (state: DatabaseState): Uint8Array => sieveMessage("update", stateRoot(state));
+export const updateMessage = (state: DatabaseState): Uint8Array =>
+  sieveMessage("update", stateRoot(state));
 const envelopeAad = (dbId: string, epoch: number) => utf8(`sieve/v1|${dbId}|${epoch}`);
 
 export const rootsOfState = (s: DatabaseState): Roots => ({
@@ -62,12 +94,17 @@ export const rootsOfState = (s: DatabaseState): Roots => ({
 
 export function validateName(kind: string, name: string): void {
   if (!NAME_RE.test(name)) {
-    throw new Error(`${kind} names use 1 to 48 lowercase letters, digits, hyphens or underscores, starting with a letter or digit.`);
+    throw new Error(
+      `${kind} names use 1 to 48 lowercase letters, digits, hyphens or underscores, starting with a letter or digit.`,
+    );
   }
 }
 
 export function validateField(name: string): void {
-  if (!FIELD_RE.test(name)) throw new Error(`Field "${name}" must start with a letter and use letters, digits or underscores.`);
+  if (!FIELD_RE.test(name))
+    throw new Error(
+      `Field "${name}" must start with a letter and use letters, digits or underscores.`,
+    );
 }
 
 export interface TrustedHead {
@@ -155,9 +192,16 @@ export class SieveClient {
       );
     }
     if (state.version !== committed.version || !equalBytes(root, committed.stateRoot)) {
-      throw new VerificationError(`The service state for version ${state.version} does not match the committed state root.`);
+      throw new VerificationError(
+        `The service state for version ${state.version} does not match the committed state root.`,
+      );
     }
-    return { state, stateRoot: root, source: this.commitments.kind, sourceLabel: this.commitments.describe };
+    return {
+      state,
+      stateRoot: root,
+      source: this.commitments.kind,
+      sourceLabel: this.commitments.describe,
+    };
   }
 
   async createDatabase(dbId: string, first: Collection): Promise<DatabaseSession> {
@@ -193,7 +237,11 @@ export class SieveClient {
     return this.open(dbId);
   }
 
-  sealEpoch(dbId: string, key: EpochKey, members: Member[]): NonNullable<SignedUpdate["envelopes"]> {
+  sealEpoch(
+    dbId: string,
+    key: EpochKey,
+    members: Member[],
+  ): NonNullable<SignedUpdate["envelopes"]> {
     return members.map((m) => ({
       memberId: m.memberId,
       epoch: key.epoch,
@@ -209,7 +257,12 @@ export class SieveClient {
     }));
   }
 
-  signed(state: DatabaseState, mutation: Mutation, members?: Member[], envelopes?: SignedUpdate["envelopes"]): SignedUpdate {
+  signed(
+    state: DatabaseState,
+    mutation: Mutation,
+    members?: Member[],
+    envelopes?: SignedUpdate["envelopes"],
+  ): SignedUpdate {
     const update: SignedUpdate = {
       dbId: state.dbId,
       state: encodeState(state),
@@ -225,11 +278,16 @@ export class SieveClient {
   async open(dbId: string): Promise<DatabaseSession> {
     const started = performance.now();
     const head = await this.trustedHead(dbId);
-    const [members, envelopes] = await Promise.all([this.api.members(dbId), this.api.keys(dbId, this.identity.memberId)]);
+    const [members, envelopes] = await Promise.all([
+      this.api.members(dbId),
+      this.api.keys(dbId, this.identity.memberId),
+    ]);
     const t0 = performance.now();
     verifyMembers(members);
     if (!equalBytes(aclRoot(members), head.state.aclRoot)) {
-      throw new VerificationError("The member list does not match the committed access-control root.");
+      throw new VerificationError(
+        "The member list does not match the committed access-control root.",
+      );
     }
     const keys = this.openEnvelopes(dbId, envelopes);
     const session = new DatabaseSession(this, head, members, keys);
@@ -280,7 +338,10 @@ export interface HistoryCheck {
 }
 
 /** Hash-chain link, signature and signer-authorisation checks for every version (oldest first). */
-export function checkHistory(versionsNewestFirst: VersionEntry[], members: Member[]): HistoryCheck[] {
+export function checkHistory(
+  versionsNewestFirst: VersionEntry[],
+  members: Member[],
+): HistoryCheck[] {
   const oldestFirst = [...versionsNewestFirst].sort((a, b) => a.state.version - b.state.version);
   const byKey = new Map(members.map((m) => [toHex(m.signPublicKey), m]));
   let prev: Uint8Array = GENESIS_PREV_ROOT;
@@ -289,8 +350,10 @@ export function checkHistory(versionsNewestFirst: VersionEntry[], members: Membe
     const problems: string[] = [];
     const root = stateRoot(entry.state);
     if (entry.state.version !== expected) problems.push(`expected version ${expected}`);
-    if (!equalBytes(entry.state.prevStateRoot, prev)) problems.push("does not link to the previous state root");
-    if (!verify(entry.signer, updateMessage(entry.state), entry.signature)) problems.push("ML-DSA-87 signature is invalid");
+    if (!equalBytes(entry.state.prevStateRoot, prev))
+      problems.push("does not link to the previous state root");
+    if (!verify(entry.signer, updateMessage(entry.state), entry.signature))
+      problems.push("ML-DSA-87 signature is invalid");
     const signer = byKey.get(toHex(entry.signer));
     if (!signer) problems.push("signer is not a member");
     else {
@@ -302,7 +365,12 @@ export function checkHistory(versionsNewestFirst: VersionEntry[], members: Membe
     }
     prev = root;
     expected = entry.state.version + 1;
-    return { entry, stateRoot: toHex(root), signerLabel: signer?.label ?? "Unknown signer", problems };
+    return {
+      entry,
+      stateRoot: toHex(root),
+      signerLabel: signer?.label ?? "Unknown signer",
+      problems,
+    };
   });
   return out.reverse();
 }
@@ -350,7 +418,9 @@ export class DatabaseSession {
           if (Array.isArray(parsed)) {
             indexes = parsed.filter(
               (s): s is IndexSpec =>
-                !!s && typeof s === "object" && typeof (s as IndexSpec).field === "string" &&
+                !!s &&
+                typeof s === "object" &&
+                typeof (s as IndexSpec).field === "string" &&
                 ((s as IndexSpec).mode === "exact" || (s as IndexSpec).mode === "keyword"),
             );
           }
@@ -385,7 +455,9 @@ export class DatabaseSession {
     }
     const roots = rootsOfState(this.head.state);
     const expected = new Set(
-      manifest.recordLeaves.filter((l) => parseRecordLeaf(l).collection === collection).map((l) => toHex(l)),
+      manifest.recordLeaves
+        .filter((l) => parseRecordLeaf(l).collection === collection)
+        .map((l) => toHex(l)),
     );
     const seen = new Set<string>();
     for (const { record, proof } of records) {
@@ -400,12 +472,23 @@ export class DatabaseSession {
     }
     for (const leaf of expected) {
       if (!seen.has(leaf)) {
-        throw new VerificationError(`The service omitted record ${parseRecordLeaf(fromHex(leaf)).recordId}.`);
+        throw new VerificationError(
+          `The service omitted record ${parseRecordLeaf(fromHex(leaf)).recordId}.`,
+        );
       }
     }
-    const rows = records.map(({ record }) => this.decrypt(record)).sort((a, b) => a.recordId.localeCompare(b.recordId));
+    const rows = records
+      .map(({ record }) => this.decrypt(record))
+      .sort((a, b) => a.recordId.localeCompare(b.recordId));
     const verifyMs = performance.now() - t0;
-    if (timed) this.client.timed("list", this.dbId, started, verifyMs, records.reduce((n, r) => n + r.record.ciphertext.length, 0));
+    if (timed)
+      this.client.timed(
+        "list",
+        this.dbId,
+        started,
+        verifyMs,
+        records.reduce((n, r) => n + r.record.ciphertext.length, 0),
+      );
     return rows;
   }
 
@@ -428,7 +511,9 @@ export class DatabaseSession {
     const terms = clause.mode === "exact" ? [normalizeExact(clause.term)] : keywords(clause.term);
     if (terms.length === 0 || terms[0] === "") throw new Error("Enter a search term.");
     return terms.map((term) =>
-      [...this.keys.values()].map((key) => searchToken(key, collection, clause.field, clause.mode, term)),
+      [...this.keys.values()].map((key) =>
+        searchToken(key, collection, clause.field, clause.mode, term),
+      ),
     );
   }
 
@@ -445,10 +530,11 @@ export class DatabaseSession {
     const t0 = performance.now();
     const { report, verified } = this.verifyAnswer(state, collection, tokens, answer);
     let at = 0;
-    let matches: Set<string> | null = null;
+    let matches = null as Set<string> | null;
     for (const group of groups) {
       const union = new Set<string>();
-      for (let i = 0; i < group.length; i += 1) for (const id of verified.perToken[at + i]!.recordIds) union.add(id);
+      for (let i = 0; i < group.length; i += 1)
+        for (const id of verified.perToken[at + i]!.recordIds) union.add(id);
       at += group.length;
       matches = matches === null ? union : new Set([...matches].filter((id) => union.has(id)));
     }
@@ -458,7 +544,13 @@ export class DatabaseSession {
       .map((r) => this.decrypt(r))
       .sort((a, b) => a.recordId.localeCompare(b.recordId));
     const verifyMs = performance.now() - t0;
-    this.client.timed("query", this.dbId, started, verifyMs, answer.records.reduce((n, r) => n + r.record.ciphertext.length, 0));
+    this.client.timed(
+      "query",
+      this.dbId,
+      started,
+      verifyMs,
+      answer.records.reduce((n, r) => n + r.record.ciphertext.length, 0),
+    );
     return {
       rows,
       report: { ...report, verifyMs },
@@ -473,9 +565,16 @@ export class DatabaseSession {
     };
   }
 
-  private verifyAnswer(state: DatabaseState, collection: string, tokens: Uint8Array[], answer: QueryAnswer) {
+  private verifyAnswer(
+    state: DatabaseState,
+    collection: string,
+    tokens: Uint8Array[],
+    answer: QueryAnswer,
+  ) {
     if (!equalBytes(stateRoot(state), this.head.stateRoot)) {
-      throw new VerificationError("The service answered from a different state than the committed one.");
+      throw new VerificationError(
+        "The service answered from a different state than the committed one.",
+      );
     }
     const v = verifyQuery(rootsOfState(this.head.state), tokens, answer, collection);
     const report = {
@@ -493,22 +592,36 @@ export class DatabaseSession {
   private async verifiedLists(collection: string, tokens: Uint8Array[]): Promise<string[][]> {
     if (tokens.length === 0) return [];
     const { state, answer } = await this.client.api.query(this.dbId, collection, tokens);
-    if (!equalBytes(stateRoot(state), this.head.stateRoot)) throw new VerificationError("Posting lists came from a different state.");
-    return verifyQuery(rootsOfState(this.head.state), tokens, answer, collection).perToken.map((t) => t.recordIds);
+    if (!equalBytes(stateRoot(state), this.head.stateRoot))
+      throw new VerificationError("Posting lists came from a different state.");
+    return verifyQuery(rootsOfState(this.head.state), tokens, answer, collection).perToken.map(
+      (t) => t.recordIds,
+    );
   }
 
-  private async commit(state: DatabaseState, mutation: Mutation, members?: Member[], envelopes?: SignedUpdate["envelopes"]) {
+  private async commit(
+    state: DatabaseState,
+    mutation: Mutation,
+    members?: Member[],
+    envelopes?: SignedUpdate["envelopes"],
+  ) {
     const update = this.client.signed(state, mutation, members, envelopes);
     const commit = await this.client.api.update(this.dbId, update);
     if (commit.stateRoot.replace(/^0x/, "") !== toHex(stateRoot(state))) {
-      throw new VerificationError("The service committed a different state root than the one you signed.");
+      throw new VerificationError(
+        "The service committed a different state root than the one you signed.",
+      );
     }
     this.head = await this.client.trustedHead(this.dbId);
     if (members) this.members = sortMembers(members);
     return commit;
   }
 
-  private nextState(manifest: Manifest, mutation: Mutation, patch: Partial<DatabaseState> = {}): DatabaseState {
+  private nextState(
+    manifest: Manifest,
+    mutation: Mutation,
+    patch: Partial<DatabaseState> = {},
+  ): DatabaseState {
     const roots = rootsOfManifest(manifestAfter(manifest, mutation));
     return {
       dbId: this.dbId,
@@ -526,11 +639,16 @@ export class DatabaseSession {
     const started = performance.now();
     const key = this.currentKey;
     if (!this.canWrite || !key) throw new Error("Your role cannot write to this database.");
-    const specs = collection === SCHEMA_COLLECTION ? [] : this.collections.find((c) => c.name === collection)?.indexes;
+    const specs =
+      collection === SCHEMA_COLLECTION
+        ? []
+        : this.collections.find((c) => c.name === collection)?.indexes;
     if (!specs) throw new Error(`Collection ${collection} does not exist.`);
     const touched = new Set(ops.map((o) => o.recordId));
     const current = await this.list(collection, false);
-    const existing = new Map(current.filter((r) => touched.has(r.recordId)).map((r) => [r.recordId, r.record]));
+    const existing = new Map(
+      current.filter((r) => touched.has(r.recordId)).map((r) => [r.recordId, r.record]),
+    );
     const mutation = await prepareMutation(
       {
         dbId: this.dbId,
@@ -545,14 +663,21 @@ export class DatabaseSession {
     );
     const manifest = await this.manifest();
     const commit = await this.commit(this.nextState(manifest, mutation), mutation);
-    this.client.timed("write", this.dbId, started, 0, mutation.putRecords.reduce((n, r) => n + r.ciphertext.length, 0));
+    this.client.timed(
+      "write",
+      this.dbId,
+      started,
+      0,
+      mutation.putRecords.reduce((n, r) => n + r.ciphertext.length, 0),
+    );
     return commit;
   }
 
   async createCollection(name: string, indexes: IndexSpec[]) {
     validateName("Collection", name);
     if (name === SCHEMA_COLLECTION) throw new Error("That collection name is reserved.");
-    if (this.collections.some((c) => c.name === name)) throw new Error(`Collection ${name} already exists.`);
+    if (this.collections.some((c) => c.name === name))
+      throw new Error(`Collection ${name} already exists.`);
     const fields = new Set<string>();
     for (const spec of indexes) {
       validateField(spec.field);
@@ -560,7 +685,9 @@ export class DatabaseSession {
       if (fields.has(k)) throw new Error(`Field ${spec.field} is indexed twice as ${spec.mode}.`);
       fields.add(k);
     }
-    const commit = await this.write(SCHEMA_COLLECTION, [{ type: "put", recordId: name, fields: { indexes: JSON.stringify(indexes) } }]);
+    const commit = await this.write(SCHEMA_COLLECTION, [
+      { type: "put", recordId: name, fields: { indexes: JSON.stringify(indexes) } },
+    ]);
     await this.loadSchema();
     return commit;
   }
@@ -573,10 +700,17 @@ export class DatabaseSession {
       throw new Error(`${card.label} is already a member.`);
     }
     const members = [...this.members.filter((m) => m.memberId !== member.memberId), member];
-    const envelopes = [...this.keys.values()].flatMap((key) => this.client.sealEpoch(this.dbId, key, [member]));
+    const envelopes = [...this.keys.values()].flatMap((key) =>
+      this.client.sealEpoch(this.dbId, key, [member]),
+    );
     const empty: Mutation = { putRecords: [], deleteRecords: [], setPostings: [] };
     const manifest = await this.manifest();
-    return this.commit(this.nextState(manifest, empty, { aclRoot: aclRoot(members) }), empty, members, envelopes);
+    return this.commit(
+      this.nextState(manifest, empty, { aclRoot: aclRoot(members) }),
+      empty,
+      members,
+      envelopes,
+    );
   }
 
   /** Revokes a member and rotates to a new epoch so they cannot read future data. */
@@ -585,7 +719,9 @@ export class DatabaseSession {
     if (memberId === this.client.identity.memberId) throw new Error("You cannot revoke yourself.");
     const nextVersion = this.head.state.version + 1;
     const members = this.members.map((m) =>
-      m.memberId === memberId && m.revokedVersion === null ? { ...m, revokedVersion: nextVersion } : m,
+      m.memberId === memberId && m.revokedVersion === null
+        ? { ...m, revokedVersion: nextVersion }
+        : m,
     );
     return this.rotateWith(members);
   }
@@ -605,14 +741,18 @@ export class DatabaseSession {
     const manifest = await this.manifest();
     this.keys.set(epoch, key);
     try {
-      return await this.commit(this.nextState(manifest, empty, { epoch, aclRoot: aclRoot(members) }), empty, members, envelopes);
+      return await this.commit(
+        this.nextState(manifest, empty, { epoch, aclRoot: aclRoot(members) }),
+        empty,
+        members,
+        envelopes,
+      );
     } catch (error) {
       this.keys.delete(epoch);
       throw error;
     }
   }
 }
-
 
 export interface BundleCheck {
   version: number;
@@ -633,8 +773,10 @@ export async function verifyBundle(
   } catch {
     throw new Error("The proof bundle is not valid JSON.");
   }
-  if (raw.kind !== "sieve-proof-bundle-v1") throw new Error('The proof bundle must have kind "sieve-proof-bundle-v1".');
-  if (typeof raw.collection !== "string" || !Array.isArray(raw.tokens)) throw new WireError("The proof bundle is incomplete.");
+  if (raw.kind !== "sieve-proof-bundle-v1")
+    throw new Error('The proof bundle must have kind "sieve-proof-bundle-v1".');
+  if (typeof raw.collection !== "string" || !Array.isArray(raw.tokens))
+    throw new WireError("The proof bundle is incomplete.");
   const state = decodeState(raw.state);
   const tokens = raw.tokens.map((t) => {
     if (typeof t !== "string") throw new WireError("tokens must be hex strings");
@@ -645,15 +787,21 @@ export async function verifyBundle(
   const v = verifyQuery(rootsOfState(state), tokens, answer, raw.collection);
   const head = await commitments.head(state.dbId);
   let committed: BundleCheck["committed"] = "unknown";
-  if (head && head.version === state.version && equalBytes(head.stateRoot, root)) committed = "matches-head";
-  else if (history?.some((h) => h.state.version === state.version && equalBytes(stateRoot(h.state), root))) {
+  if (head && head.version === state.version && equalBytes(head.stateRoot, root))
+    committed = "matches-head";
+  else if (
+    history?.some((h) => h.state.version === state.version && equalBytes(stateRoot(h.state), root))
+  ) {
     committed = "matches-signed-history";
   }
   return {
     version: state.version,
     stateRoot: toHex(root),
     committed,
-    matches: v.perToken.map((t, i) => ({ token: toHex(tokens[i]!).slice(0, 16), recordIds: t.recordIds, absent: t.provenAbsent })),
+    matches: v.perToken.map((t, i) => ({
+      token: toHex(tokens[i]!).slice(0, 16),
+      recordIds: t.recordIds,
+      absent: t.provenAbsent,
+    })),
   };
 }
-
