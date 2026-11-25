@@ -1,4 +1,5 @@
-import { compareBytes, equalBytes, toHex, utf8 } from "./bytes.ts";
+import { compareBytes, equalBytes, fromUtf8, toHex, utf8 } from "./bytes.ts";
+import { PROTOCOL } from "./keys.ts";
 import { inclusionProof, merkleRoot, verifyInclusion, type InclusionProof } from "./merkle.ts";
 import { recordLeaf, type EncryptedRecord } from "./records.ts";
 import {
@@ -65,34 +66,23 @@ export interface Roots {
 }
 
 /** Public manifest: everything needed to recompute roots, no plaintext or tokens. */
-export interface ManifestRecord {
-  collection: string;
-  recordId: string;
-  revision: number;
-  leaf: Uint8Array;
-}
-
 export interface Manifest {
-  records: ManifestRecord[];
+  /** Sorted record leaves (see `recordLeaf`); collection, id, revision and epoch are readable. */
+  recordLeaves: Uint8Array[];
   indexLeaves: IndexLeafData[];
 }
 
 export function manifestOf(snapshot: Snapshot): Manifest {
   return {
-    records: sortedRecords(snapshot).map((r) => ({
-      collection: r.collection,
-      recordId: r.recordId,
-      revision: r.revision,
-      leaf: recordLeaf(r),
-    })),
+    recordLeaves: sortedRecords(snapshot).map(recordLeaf),
     indexLeaves: sortedIndex(snapshot).map(indexLeafData),
   };
 }
 
 export function rootsOfManifest(manifest: Manifest): Roots {
   return {
-    recordsRoot: merkleRoot(manifest.records.map((r) => r.leaf)),
-    recordsCount: manifest.records.length,
+    recordsRoot: merkleRoot(manifest.recordLeaves),
+    recordsCount: manifest.recordLeaves.length,
     indexRoot: merkleRoot(manifest.indexLeaves.map(leafBytes)),
     indexCount: manifest.indexLeaves.length,
   };
@@ -290,8 +280,9 @@ export function verifyManifest(manifest: Manifest, roots: Roots): void {
   ) {
     throw new VerificationError("manifest does not match committed roots");
   }
-  for (let i = 1; i < manifest.records.length; i += 1) {
-    if (keyOrder(manifest.records[i - 1]!, manifest.records[i]!) >= 0) {
+  const ids = manifest.recordLeaves.map(parseRecordLeaf);
+  for (let i = 1; i < ids.length; i += 1) {
+    if (keyOrder(ids[i - 1]!, ids[i]!) >= 0) {
       throw new VerificationError("manifest records are not strictly sorted");
     }
   }
@@ -304,7 +295,11 @@ export function verifyManifest(manifest: Manifest, roots: Roots): void {
 
 /** Client side: applies a mutation to a verified manifest to compute the next roots. */
 export function applyMutationToManifest(manifest: Manifest, mutation: Mutation): Manifest {
-  const records = new Map(manifest.records.map((r) => [recordKey(r.collection, r.recordId), r]));
+  const records = new Map<string, { id: LeafIdentity; leaf: Uint8Array }>();
+  for (const leaf of manifest.recordLeaves) {
+    const id = parseRecordLeaf(leaf);
+    records.set(recordKey(id.collection, id.recordId), { id, leaf });
+  }
   for (const ref of mutation.deleteRecords) {
     if (!records.delete(recordKey(ref.collection, ref.recordId))) {
       throw new Error(`cannot delete missing record ${ref.collection}/${ref.recordId}`);
@@ -313,22 +308,49 @@ export function applyMutationToManifest(manifest: Manifest, mutation: Mutation):
   for (const record of mutation.putRecords) {
     const key = recordKey(record.collection, record.recordId);
     const previous = records.get(key);
-    if (previous && record.revision <= previous.revision) {
-      throw new Error(`record ${record.collection}/${record.recordId} revision must increase (was ${previous.revision})`);
+    if (previous && record.revision <= previous.id.revision) {
+      throw new Error(`record ${record.collection}/${record.recordId} revision must increase (was ${previous.id.revision})`);
     }
-    if (!previous && record.revision !== 1) throw new Error(`new record ${record.recordId} must start at revision 1`);
-    records.set(key, { collection: record.collection, recordId: record.recordId, revision: record.revision, leaf: recordLeaf(record) });
-  }
-  for (const list of mutation.setPostings) {
-    if (list.tag.length !== 32) throw new Error("posting tag must be 32 bytes");
+    const leaf = recordLeaf(record);
+    records.set(key, { id: parseRecordLeaf(leaf), leaf });
   }
   const index = new Map(manifest.indexLeaves.map((l) => [toHex(l.tag), l]));
   for (const list of mutation.setPostings) {
+    if (list.tag.length !== 32) throw new Error("posting tag must be 32 bytes");
     if (list.entries.length === 0) index.delete(toHex(list.tag));
     else index.set(toHex(list.tag), indexLeafData(list));
   }
   return {
-    records: [...records.values()].sort(keyOrder),
+    recordLeaves: [...records.values()].sort((a, b) => keyOrder(a.id, b.id)).map((r) => r.leaf),
     indexLeaves: [...index.values()].sort((a, b) => compareBytes(a.tag, b.tag)),
   };
+}
+
+export interface LeafIdentity {
+  collection: string;
+  recordId: string;
+  revision: number;
+  epoch: number;
+}
+
+const RECORD_LEAF_PREFIX = utf8(`${PROTOCOL}/record-leaf`);
+
+/** Reads the public identity fields out of a committed record leaf. */
+export function parseRecordLeaf(leaf: Uint8Array): LeafIdentity {
+  if (!equalBytes(leaf.subarray(0, RECORD_LEAF_PREFIX.length), RECORD_LEAF_PREFIX)) throw new Error("not a record leaf");
+  const view = new DataView(leaf.buffer, leaf.byteOffset, leaf.byteLength);
+  let at = RECORD_LEAF_PREFIX.length;
+  const take = (): string => {
+    const length = view.getUint32(at);
+    at += 4;
+    const text = fromUtf8(leaf.subarray(at, at + length));
+    at += length;
+    return text;
+  };
+  const collection = take();
+  const recordId = take();
+  const revision = Number(view.getBigUint64(at));
+  const epoch = view.getUint32(at + 8);
+  if (at + 12 + 32 !== leaf.length) throw new Error("malformed record leaf");
+  return { collection, recordId, revision, epoch };
 }

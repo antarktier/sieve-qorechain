@@ -2,6 +2,9 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { messagePqSignBytes, pqSign, pqVerify } from "@qorechain/qoresign";
 import { concat, fromHex, toHex, utf8 } from "./bytes.ts";
 
+/** Zero address: used as the registry when a deployment has no chain (local tests only). */
+export const NO_REGISTRY = "0x0000000000000000000000000000000000000000";
+
 /**
  * Commit and authorization messages. Encoded exactly like Solidity `abi.encode`
  * of static types so the SieveRegistry contract can rebuild the bytes and check
@@ -42,9 +45,8 @@ export const boolWord = (value: boolean): Uint8Array => uintWord(value ? 1 : 0);
 
 export const keccak256 = (bytes: Uint8Array): Uint8Array => keccak_256(bytes);
 
-export function isDbId(dbId: string): boolean {
-  return /^[0-9a-f]{64}$/.test(dbId);
-}
+/** Registry key of a database: keccak256 of its UTF-8 id. */
+export const dbKeyOf = (dbId: string): Uint8Array => keccak256(utf8(dbId));
 
 export interface CommitFields {
   dbId: string;
@@ -56,7 +58,7 @@ export interface CommitFields {
 export function commitMessage(fields: CommitFields, registry: string, chainId = EVM_CHAIN_ID): Uint8Array {
   return concat(
     tag32("SIEVE_COMMIT_V1"),
-    bytes32Word(fields.dbId),
+    dbKeyOf(fields.dbId),
     uintWord(fields.version),
     bytes32Word(fields.stateRoot),
     bytes32Word(fields.prevStateRoot),
@@ -65,28 +67,18 @@ export function commitMessage(fields: CommitFields, registry: string, chainId = 
   );
 }
 
+/** Owner authorisation for a writer key (identified by keccak256 of its ML-DSA-87 key). */
 export function writerMessage(
-  args: { dbId: string; writer: string; allowed: boolean; nonce: number },
+  args: { dbId: string; writerKeyHash: Uint8Array; allowed: boolean; nonce: number },
   registry: string,
   chainId = EVM_CHAIN_ID,
 ): Uint8Array {
   return concat(
     tag32("SIEVE_WRITER_V1"),
-    bytes32Word(args.dbId),
-    addressWord(args.writer),
+    dbKeyOf(args.dbId),
+    bytes32Word(args.writerKeyHash),
     boolWord(args.allowed),
     uintWord(args.nonce),
-    addressWord(registry),
-    uintWord(chainId),
-  );
-}
-
-/** Proof of possession binding an EVM address to an ML-DSA-87 public key. */
-export function keyBindingMessage(account: string, mldsaPublicKey: Uint8Array, registry: string, chainId = EVM_CHAIN_ID): Uint8Array {
-  return concat(
-    tag32("SIEVE_KEY_V1"),
-    addressWord(account),
-    keccak256(mldsaPublicKey),
     addressWord(registry),
     uintWord(chainId),
   );
@@ -96,7 +88,7 @@ export function keyBindingMessage(account: string, mldsaPublicKey: Uint8Array, r
 export const pqSignBytes = (data: Uint8Array): Uint8Array => messagePqSignBytes(NATIVE_CHAIN_ID, data);
 
 export function signPq(secretKey: Uint8Array, data: Uint8Array): Uint8Array {
-  return pqSign(secretKey, pqSignBytes(data));
+  return pqSign(secretKey, pqSignBytes(data), { hedged: true });
 }
 
 export function verifyPq(publicKey: Uint8Array, data: Uint8Array, signature: Uint8Array): boolean {

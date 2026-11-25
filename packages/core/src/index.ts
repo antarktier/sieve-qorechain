@@ -7,8 +7,3 @@ export * from "./state.ts";
 export * from "./authdb.ts";
 export * from "./writer.ts";
 export * from "./commit.ts";
-export * from "./acl.ts";
-export * from "./update.ts";
-export * from "./identity.ts";
-export * from "./wire.ts";
-export * from "./client.ts";
