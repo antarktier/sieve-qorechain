@@ -40,8 +40,13 @@ async function go(page: Page, path: string) {
         string
       >
     )[path] ?? routes.find(([route]) => route === path)![1];
-  await page
-    .getByRole("button", { name: label, exact: true })
+  const compact =
+    ({ "/": "Data", "/commitments": "Commit", "/performance": "Perf" } as Record<string, string>)[
+      path
+    ] ?? label;
+  const fullButton = page.getByRole("button", { name: label, exact: true });
+  await fullButton
+    .or(page.getByRole("button", { name: compact, exact: true }))
     .filter({ visible: true })
     .first()
     .click();

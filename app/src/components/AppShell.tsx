@@ -94,7 +94,6 @@ export function AppShell<T extends string = string>({
               key={item.id}
               type="button"
               className={active === item.id ? "active" : undefined}
-              aria-label={item.label}
               aria-current={active === item.id ? "page" : undefined}
               aria-keyshortcuts={`Alt+${i + 1}`}
               onClick={() => go(item.id)}
