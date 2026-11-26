@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { Badge, Button, DataTable, EmptyState, ErrorBanner } from "../components";
-import type { DatabaseSummary } from "@sieve/sdk";
+import { Badge, Button, EmptyState, ErrorBanner } from "../components";
 import { useSieve } from "../state.tsx";
 import { count, dateText, Section, StatusLine, TextField, useAction } from "../ui.tsx";
 import type { Navigate } from "./common.tsx";
@@ -21,61 +20,56 @@ export function Databases({ navigate }: { navigate: Navigate }) {
             description="Create the first one below. Its first version is signed with your ML-DSA-87 key."
           />
         ) : (
-          <DataTable<DatabaseSummary>
-            caption="Published databases"
-            rows={databases}
-            rowKey={(d) => d.dbId}
-            columns={[
-              {
-                key: "name",
-                header: "Database",
-                render: (d) => (
-                  <span className="cell-title">
-                    {d.dbId} {d.dbId === dbId && <Badge tone="accent">Open</Badge>}
-                  </span>
-                ),
-              },
-              {
-                key: "version",
-                header: "Version",
-                align: "right",
-                render: (d) => count(d.head.version),
-              },
-              {
-                key: "epoch",
-                header: "Key epoch",
-                align: "right",
-                render: (d) => count(d.head.epoch),
-              },
-              {
-                key: "records",
-                header: "Records",
-                align: "right",
-                render: (d) => count(d.head.recordsCount),
-              },
-              {
-                key: "members",
-                header: "Active members",
-                align: "right",
-                render: (d) => count(d.memberCount),
-              },
-              { key: "updated", header: "Last commit", render: (d) => dateText(d.updatedAt) },
-              {
-                key: "open",
-                header: "Action",
-                render: (d) =>
-                  d.dbId === dbId ? (
-                    <Button variant="text" onClick={() => navigate("/records")}>
-                      Browse records
+          <ul className="list database-list" aria-label="Published databases">
+            {databases.map((database) => {
+              const active = database.dbId === dbId;
+              return (
+                <li key={database.dbId} className="database-entry">
+                  <div className="database-entry-title">
+                    <strong>{database.dbId}</strong>
+                    {active && <Badge tone="accent">Open</Badge>}
+                    <Button
+                      variant="secondary"
+                      aria-label={
+                        active ? `Browse records in ${database.dbId}` : `Open ${database.dbId}`
+                      }
+                      onClick={() =>
+                        active ? navigate("/records") : selectDatabase(database.dbId)
+                      }
+                    >
+                      {active ? "Browse records" : "Open"}
                     </Button>
-                  ) : (
-                    <Button variant="text" onClick={() => selectDatabase(d.dbId)}>
-                      Open {d.dbId}
-                    </Button>
-                  ),
-              },
-            ]}
-          />
+                  </div>
+                  <dl className="database-facts">
+                    <div>
+                      <dt>Version</dt>
+                      <dd>{count(database.head.version)}</dd>
+                    </div>
+                    <div>
+                      <dt>Key epoch</dt>
+                      <dd>{count(database.head.epoch)}</dd>
+                    </div>
+                    <div>
+                      <dt>Records</dt>
+                      <dd>{count(database.head.recordsCount)}</dd>
+                    </div>
+                    <div>
+                      <dt>Active members</dt>
+                      <dd>{count(database.memberCount)}</dd>
+                    </div>
+                    <div>
+                      <dt>Last commit</dt>
+                      <dd>
+                        <time dateTime={new Date(database.updatedAt * 1000).toISOString()}>
+                          {dateText(database.updatedAt)}
+                        </time>
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </Section>
 

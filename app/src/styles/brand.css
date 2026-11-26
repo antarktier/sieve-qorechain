@@ -639,3 +639,50 @@ fieldset {
   border-radius: var(--radius-badge);
   cursor: pointer;
 }
+
+.database-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.database-entry {
+  padding: 16px;
+}
+
+.database-entry + .database-entry {
+  border-top: 1px solid var(--line);
+}
+
+.database-entry-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.database-entry-title strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.database-entry-title button {
+  margin-inline-start: auto;
+  min-height: 44px;
+}
+
+.database-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  margin: 12px 0 0;
+}
+
+.database-facts dt {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.database-facts dd {
+  margin: 0;
+}

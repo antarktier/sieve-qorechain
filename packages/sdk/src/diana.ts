@@ -59,6 +59,7 @@ export interface PublishedUpdate {
   version: string;
   payload: Hex;
   block: string;
+  /** Unix seconds. */
   timestamp: number;
   txHash: Hex;
   authentication?: { signature: Hex; grantsHash: Hex };
@@ -67,6 +68,7 @@ export interface PublishedUpdate {
 export interface PublicationSnapshot {
   registry: Address;
   throughBlock: string;
+  timestampUnit?: "seconds";
   updates: PublishedUpdate[];
 }
 
@@ -99,7 +101,7 @@ export async function readPublications(
       const block = log.blockNumber;
       let timestamp = timestamps.get(block);
       if (timestamp === undefined) {
-        timestamp = Number((await rpc.getBlock({ blockNumber: block })).timestamp) * 1000;
+        timestamp = Number((await rpc.getBlock({ blockNumber: block })).timestamp);
         timestamps.set(block, timestamp);
       }
       updates.push({
@@ -285,7 +287,12 @@ export function dianaApi(
   const initial = (async () => {
     if (seed?.registry.toLowerCase() === registry.toLowerCase()) {
       try {
-        await replay(seed.updates, true);
+        // Checkpoints generated before the unit marker stored milliseconds.
+        const updates =
+          seed.timestampUnit === "seconds"
+            ? seed.updates
+            : seed.updates.map((entry) => ({ ...entry, timestamp: entry.timestamp / 1000 }));
+        await replay(updates, true);
         if (unavailable.size) throw new Error("Snapshot replay rejected");
         through = BigInt(seed.throughBlock);
       } catch {

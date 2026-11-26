@@ -223,3 +223,43 @@ test("production uses Diana and verifies a live proof without keys", async ({ pa
   await page.getByRole("button", { name: "Verify Diana demo proof" }).click();
   await expect(page.getByText("Matches the latest commitment")).toBeVisible({ timeout: 25_000 });
 });
+
+test("published Diana databases show the correct date and fit at all release widths", async ({
+  page,
+}) => {
+  const origin = process.env.SIEVE_RELEASE_ORIGIN ?? "http://127.0.0.1:15298";
+  await page.goto(origin);
+  const databases = page.getByRole("list", { name: "Published databases" });
+  const entry = databases.getByRole("listitem").filter({ hasText: "estuary-survey" });
+  const open = entry.getByRole("button", { name: "Open estuary-survey" });
+  await expect(entry.locator("time")).toHaveAttribute("datetime", "2026-11-26T00:55:04.000Z");
+  const commitDate = await page.evaluate(() =>
+    new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
+      1_795_654_504_000,
+    ),
+  );
+  await expect(entry.locator("time")).toHaveText(commitDate);
+  await mkdir(shots, { recursive: true });
+
+  for (const [width, height] of [
+    [1440, 900],
+    [913, 1010],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    for (const theme of ["Light", "Dark"]) {
+      await choose(page, "Theme", theme);
+      const name = `published-databases-${theme.toLowerCase()}-${width}`;
+      await expect(open).toBeInViewport({ ratio: 1 });
+      expect(await databases.evaluate((list) => list.scrollWidth <= list.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await audit(page, name);
+      await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+    }
+  }
+  await open.click();
+  await go(page, "/history");
+  await expect(page.getByRole("cell", { name: commitDate, exact: true }).first()).toBeVisible();
+});

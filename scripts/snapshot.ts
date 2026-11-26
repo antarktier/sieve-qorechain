@@ -21,6 +21,7 @@ for (const update of updates) authenticated.push(await authenticateSnapshotEntry
 const snapshot: PublicationSnapshot = {
   registry: deployment.registry,
   throughBlock: String(through),
+  timestampUnit: "seconds",
   updates: authenticated,
 };
 mkdirSync("app/public", { recursive: true });

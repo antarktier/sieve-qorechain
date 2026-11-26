@@ -35,7 +35,9 @@ export interface DatabaseSummary {
   dbId: string;
   head: DatabaseState;
   memberCount: number;
+  /** Unix seconds. */
   createdAt: number;
+  /** Unix seconds. */
   updatedAt: number;
 }
 
@@ -43,6 +45,7 @@ export interface VersionEntry {
   state: DatabaseState;
   signer: Uint8Array;
   signature: Uint8Array;
+  /** Unix seconds. */
   committedAt: number;
   txHash: string | null;
   blockNumber: number | null;
