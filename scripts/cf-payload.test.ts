@@ -22,7 +22,7 @@ test("uploads complete buckets from Bun and generates the runner deploy payload"
       ["index.html", "index", "html"],
       ["app.js", "javascript", "js"],
       ["style.css", "css", "css"],
-    ];
+    ] as const;
     for (const [name, content] of files) await writeFile(join(cwd, "app/dist", name), content);
     const [index, app, style] = files.map(([, content, ext]) => hash(content, ext));
     const buckets = [[index, app], [style]];

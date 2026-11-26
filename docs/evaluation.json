@@ -1,0 +1,62 @@
+{
+  "runtime": "Bun 1.4.4",
+  "benchmark": [
+    {
+      "count": 100,
+      "returned": 5,
+      "buildMs": 49.099864,
+      "samples": 35,
+      "p50AnswerMs": 1.754858000000013,
+      "p90AnswerMs": 3.5947280000000035,
+      "p50VerifyMs": 0.18560899999999947,
+      "p90VerifyMs": 0.21142000000000394,
+      "ciphertextBytes": 6800,
+      "postingBytes": 36300,
+      "leakage": {
+        "visiblePostingLists": 24,
+        "largestPostingList": 66,
+        "repeatedSearchLinks": true,
+        "differentFieldLinks": false,
+        "rotatedTagLinks": false
+      }
+    },
+    {
+      "count": 500,
+      "returned": 25,
+      "buildMs": 111.934359,
+      "samples": 35,
+      "p50AnswerMs": 9.91384800000003,
+      "p90AnswerMs": 11.435705000000098,
+      "p50VerifyMs": 0.8810310000000072,
+      "p90VerifyMs": 1.0292519999999854,
+      "ciphertextBytes": 34385,
+      "postingBytes": 181500,
+      "leakage": {
+        "visiblePostingLists": 24,
+        "largestPostingList": 333,
+        "repeatedSearchLinks": true,
+        "differentFieldLinks": false,
+        "rotatedTagLinks": false
+      }
+    },
+    {
+      "count": 1000,
+      "returned": 50,
+      "buildMs": 228.98715600000003,
+      "samples": 35,
+      "p50AnswerMs": 20.831680000000006,
+      "p90AnswerMs": 22.653186000000005,
+      "p50VerifyMs": 1.8378010000001268,
+      "p90VerifyMs": 3.255625999999893,
+      "ciphertextBytes": 68870,
+      "postingBytes": 363000,
+      "leakage": {
+        "visiblePostingLists": 24,
+        "largestPostingList": 666,
+        "repeatedSearchLinks": true,
+        "differentFieldLinks": false,
+        "rotatedTagLinks": false
+      }
+    }
+  ]
+}
