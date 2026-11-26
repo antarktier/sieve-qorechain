@@ -4,6 +4,7 @@ import { digit, isEditing } from "../lib/keyboard";
 export interface NavItem<T extends string = string> {
   id: T;
   label: string;
+  compactLabel?: string;
   icon: ReactNode;
 }
 
@@ -93,12 +94,14 @@ export function AppShell<T extends string = string>({
               key={item.id}
               type="button"
               className={active === item.id ? "active" : undefined}
+              aria-label={item.label}
               aria-current={active === item.id ? "page" : undefined}
               aria-keyshortcuts={`Alt+${i + 1}`}
               onClick={() => go(item.id)}
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span className="nav-full">{item.label}</span>
+              <span className="nav-compact">{item.compactLabel ?? item.label}</span>
             </button>
           ))}
         </nav>

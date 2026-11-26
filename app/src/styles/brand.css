@@ -614,3 +614,28 @@ fieldset {
 .sieve-panel .detail-list dd {
   margin-inline-start: 0;
 }
+
+.sidebar .nav-compact {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .sidebar .nav-full {
+    display: none;
+  }
+
+  .sidebar nav button .nav-compact {
+    display: block;
+    font-size: 0.625rem;
+  }
+}
+
+.field input::file-selector-button {
+  padding: 7px 10px;
+  margin-inline-end: 8px;
+  color: var(--ink);
+  background: var(--accent-soft);
+  border: 0;
+  border-radius: var(--radius-badge);
+  cursor: pointer;
+}

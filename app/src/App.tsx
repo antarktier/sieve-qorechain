@@ -144,7 +144,17 @@ export function App() {
     }
   };
 
-  const nav: NavItem<RouteId>[] = views.map((v) => ({ id: v.path, label: v.link, icon: v.icon }));
+  const compact: Partial<Record<RouteId, string>> = {
+    "/": "Data",
+    "/commitments": "Commit",
+    "/performance": "Perf",
+  };
+  const nav: NavItem<RouteId>[] = views.map((v) => ({
+    id: v.path,
+    label: v.link,
+    compactLabel: compact[v.path],
+    icon: v.icon,
+  }));
   const content: Record<RouteId, ReactNode> = {
     "/": <Databases navigate={navigate} />,
     "/records": <Records navigate={navigate} />,
