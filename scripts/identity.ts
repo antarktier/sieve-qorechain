@@ -29,4 +29,3 @@ export function sieveAccounts(generate = false): Record<Role, Identity> {
     Identity
   >;
 }
-

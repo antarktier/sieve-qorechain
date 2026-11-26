@@ -7,21 +7,31 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { httpApi, type DatabaseSummary, type ServiceConfig, type SieveApi } from "@sieve/sdk";
-import { SieveClient, type DatabaseSession } from "@sieve/sdk";
-import { localIdentityStore, type Identity, type IdentityStore } from "@sieve/sdk";
-import { localPerfLog, type PerfLog } from "@sieve/sdk";
-import { commitmentSourceFor } from "@sieve/sdk";
+import {
+  SieveClient,
+  dianaApi,
+  localPerfLog,
+  type DatabaseSummary,
+  type ServiceConfig,
+  type SieveApi,
+  type DatabaseSession,
+  type Identity,
+  type PerfLog,
+} from "@sieve/sdk";
+import { commitments, deployment, publicDb, rpc, snapshot } from "./runtime.ts";
+import type { Account } from "./PublishingIdentity.tsx";
+import { send, transactionError } from "../../scripts/transactions.ts";
+import { message } from "./view.tsx";
 
-export const API_BASE: string =
-  import.meta.env.VITE_SIEVE_API ?? "https://sieve-api.antarktier.com";
+const seed = await snapshot;
 
 export interface SieveState {
   api: SieveApi;
   config: ServiceConfig | null;
   configError: string | null;
   identity: Identity | null;
-  setIdentity: (identity: Identity | null) => void;
+  account?: Account;
+  setAccount: (account?: Account) => void;
   client: SieveClient | null;
   perf: PerfLog;
   databases: DatabaseSummary[] | null;
@@ -46,28 +56,38 @@ export function useSieve(): SieveState {
   return value;
 }
 
-export const messageOf = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+export const messageOf = message;
 
 const DB_KEY = "sieve-db";
 
-export function SieveProvider({
-  children,
-  api: injectedApi,
-  identityStore,
-  perfLog,
-}: {
-  children: ReactNode;
-  api?: SieveApi;
-  identityStore?: IdentityStore;
-  perfLog?: PerfLog;
-}) {
-  const api = useMemo(() => injectedApi ?? httpApi(API_BASE), [injectedApi]);
-  const store = useMemo(() => identityStore ?? localIdentityStore(), [identityStore]);
-  const perf = useMemo(() => perfLog ?? localPerfLog(), [perfLog]);
+export function SieveProvider({ children }: { children: ReactNode }) {
+  const [account, setAccount] = useState<Account>();
+  const identity = account?.identity ?? null;
+  const api = useMemo(
+    () =>
+      account
+        ? dianaApi(
+            rpc,
+            deployment,
+            {
+              address: account.account.address,
+              identity: account.identity,
+              send: async (to, data) => {
+                try {
+                  return await send(rpc, account.account, { to, data }, "Publish");
+                } catch (error) {
+                  throw new Error(transactionError(error) ?? message(error));
+                }
+              },
+            },
+            seed,
+          )
+        : publicDb,
+    [account],
+  );
+  const perf = useMemo(() => localPerfLog(), []);
   const [config, setConfig] = useState<ServiceConfig | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [identity, setIdentityState] = useState<Identity | null>(() => store.load());
   const [databases, setDatabases] = useState<DatabaseSummary[] | null>(null);
   const [dbId, setDbId] = useState<string | null>(() => localStorage.getItem(DB_KEY));
   const [session, setSession] = useState<DatabaseSession | null>(null);
@@ -86,10 +106,7 @@ export function SieveProvider({
   }, [api]);
 
   const client = useMemo(
-    () =>
-      config && identity
-        ? new SieveClient(api, identity, commitmentSourceFor(config, api), perf)
-        : null,
+    () => (config && identity ? new SieveClient(api, identity, commitments, perf) : null),
     [api, config, identity, perf],
   );
 
@@ -105,26 +122,36 @@ export function SieveProvider({
     if (config) void refreshDatabases();
   }, [config, refreshDatabases]);
 
-  const openSession = useCallback(async () => {
-    if (!client || !dbId) {
-      setSession(null);
-      return;
-    }
-    setSessionLoading(true);
-    setSessionError(null);
-    try {
-      setSession(await client.open(dbId));
-      setRevision((r) => r + 1);
-    } catch (e) {
-      setSession(null);
-      setSessionError(messageOf(e));
-    } finally {
-      setSessionLoading(false);
-    }
-  }, [client, dbId]);
+  const openSession = useCallback(
+    async (current: () => boolean = () => true) => {
+      if (!client || !dbId) {
+        setSession(null);
+        return;
+      }
+      setSessionLoading(true);
+      setSessionError(null);
+      try {
+        const opened = await client.open(dbId);
+        if (!current()) return;
+        setSession(opened);
+        setRevision((r) => r + 1);
+      } catch (e) {
+        if (!current()) return;
+        setSession(null);
+        setSessionError(messageOf(e));
+      } finally {
+        if (current()) setSessionLoading(false);
+      }
+    },
+    [client, dbId],
+  );
 
   useEffect(() => {
-    void openSession();
+    let live = true;
+    void openSession(() => live);
+    return () => {
+      live = false;
+    };
   }, [openSession]);
 
   const value: SieveState = {
@@ -132,11 +159,8 @@ export function SieveProvider({
     config,
     configError,
     identity,
-    setIdentity: (next) => {
-      if (next) store.save(next);
-      else store.clear();
-      setIdentityState(next);
-    },
+    account,
+    setAccount,
     client,
     perf,
     databases,
@@ -147,10 +171,10 @@ export function SieveProvider({
       else localStorage.removeItem(DB_KEY);
       setDbId(next);
     },
-    session,
+    session: session?.dbId === dbId && session.client === client ? session : null,
     sessionError,
     sessionLoading,
-    reload: openSession,
+    reload: () => openSession(),
     revision,
     touch: () => {
       setRevision((r) => r + 1);

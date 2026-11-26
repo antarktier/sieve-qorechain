@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { AppShell, ErrorBanner, Select, type NavItem } from "./components";
+import { networkName } from "./runtime.ts";
 import { useSieve } from "./state.tsx";
 import { Access } from "./views/Access.tsx";
 import { Commitments } from "./views/Commitments.tsx";
@@ -149,10 +150,10 @@ export function App() {
     "/records": <Records navigate={navigate} />,
     "/query": <Query navigate={navigate} />,
     "/access": <Access navigate={navigate} />,
-    "/history": <History navigate={navigate} />,
+    "/history": <History />,
     "/commitments": <Commitments navigate={navigate} />,
     "/performance": <Performance navigate={navigate} />,
-    "/keys": <Keys />,
+    "/keys": null,
   };
 
   return (
@@ -169,7 +170,7 @@ export function App() {
             {config && (
               <span className="network-badge">
                 <span className="network-dot" aria-hidden="true" />
-                {config.network === "local" ? "LOCAL DEVNET · NO CHAIN" : "QORECHAIN DIANA"}
+                {networkName}
               </span>
             )}
           </div>
@@ -213,9 +214,12 @@ export function App() {
       </header>
       <ErrorBanner
         errors={
-          configError ? [{ message: `Sieve could not reach its service: ${configError}` }] : []
+          configError ? [{ message: `Could not load Diana publications: ${configError}` }] : []
         }
       />
+      <div hidden={path !== "/keys"}>
+        <Keys />
+      </div>
       {view ? (
         content[view.path]
       ) : (

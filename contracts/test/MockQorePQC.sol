@@ -23,6 +23,7 @@ contract MockQorePQC {
     function pqcVerify(bytes calldata pubkey, bytes calldata signature, bytes calldata message)
         external
         pure
+        virtual
         returns (bool)
     {
         if (signature.length != 4627) return false;

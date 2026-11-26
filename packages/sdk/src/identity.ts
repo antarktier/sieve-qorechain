@@ -28,7 +28,8 @@ export function memberIdOf(signPublicKey: Uint8Array): string {
 }
 
 export function deriveIdentity(seeds: IdentitySeeds): Identity {
-  if (seeds.signSeed.length !== 32 || seeds.sealSeed.length !== 32) throw new Error("seeds must be 32 bytes");
+  if (seeds.signSeed.length !== 32 || seeds.sealSeed.length !== 32)
+    throw new Error("seeds must be 32 bytes");
   const sign = mldsa87.keygen(seeds.signSeed);
   return {
     ...seeds,
@@ -55,8 +56,11 @@ export function sign(identity: Identity, message: Uint8Array): Uint8Array {
   return mldsa87.sign(identity.signSecretKey, message, { hedged: true });
 }
 
-export const verify = (publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean =>
-  mldsa87.verify(publicKey, message, signature);
+export const verify = (
+  publicKey: Uint8Array,
+  message: Uint8Array,
+  signature: Uint8Array,
+): boolean => mldsa87.verify(publicKey, message, signature);
 
 // ------------------------------------------------------- recipient binding
 
@@ -105,7 +109,8 @@ export function cardToText(card: RecipientCard): string {
 
 export function cardFromText(text: string): RecipientCard {
   const trimmed = text.trim();
-  if (!trimmed.startsWith(CARD_PREFIX)) throw new Error(`Recipient cards start with "${CARD_PREFIX}".`);
+  if (!trimmed.startsWith(CARD_PREFIX))
+    throw new Error(`Recipient cards start with "${CARD_PREFIX}".`);
   let raw: Record<string, unknown>;
   try {
     raw = JSON.parse(trimmed.slice(CARD_PREFIX.length)) as Record<string, unknown>;
@@ -141,7 +146,11 @@ export interface IdentityStore {
 }
 
 export function exportSeeds(identity: IdentitySeeds): string {
-  return JSON.stringify({ label: identity.label, signSeed: toHex(identity.signSeed), sealSeed: toHex(identity.sealSeed) });
+  return JSON.stringify({
+    label: identity.label,
+    signSeed: toHex(identity.signSeed),
+    sealSeed: toHex(identity.sealSeed),
+  });
 }
 
 export function importSeeds(text: string): Identity {
@@ -151,10 +160,18 @@ export function importSeeds(text: string): Identity {
   } catch {
     throw new Error("The recovery file is not valid JSON.");
   }
-  if (typeof raw.label !== "string" || typeof raw.signSeed !== "string" || typeof raw.sealSeed !== "string") {
+  if (
+    typeof raw.label !== "string" ||
+    typeof raw.signSeed !== "string" ||
+    typeof raw.sealSeed !== "string"
+  ) {
     throw new Error("The recovery file must contain label, signSeed and sealSeed.");
   }
-  return deriveIdentity({ label: raw.label, signSeed: fromHex(raw.signSeed), sealSeed: fromHex(raw.sealSeed) });
+  return deriveIdentity({
+    label: raw.label,
+    signSeed: fromHex(raw.signSeed),
+    sealSeed: fromHex(raw.sealSeed),
+  });
 }
 
 export const localIdentityStore = (storage: Storage = localStorage): IdentityStore => ({

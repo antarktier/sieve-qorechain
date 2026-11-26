@@ -198,6 +198,16 @@ contract SieveRegistryTest {
         require(!registry.isRegisteredTo(account, writerKey), "other key");
     }
 
+    function testFuzzCannotSkipVersion(uint64 offset) public {
+        uint64 version = 3 + (offset % (type(uint64).max - 2));
+        _commit(1, 11, 0, ownerKey);
+        bytes32 root = bytes32(uint256(99));
+        bytes32 previous = bytes32(uint256(11));
+        bytes memory sig = _sig(ownerKey, registry.commitMessage(DB, version, root, previous));
+        vm.expectRevert(abi.encodeWithSelector(SieveRegistry.StaleVersion.selector, uint64(2), version));
+        registry.commit(DB, version, root, previous, ownerKey, sig);
+    }
+
     function testMissingPrecompileReverts() public {
         vm.etch(PQC_VERIFY, hex"");
         bytes memory sig = _sig(ownerKey, registry.commitMessage(DB, 1, bytes32(uint256(11)), bytes32(0)));

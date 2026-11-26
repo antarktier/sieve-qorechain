@@ -1,6 +1,11 @@
 import { toHex } from "./bytes.ts";
 import type { EpochKey } from "./keys.ts";
-import { decryptRecord, encryptRecord, type EncryptedRecord, type RecordFields } from "./records.ts";
+import {
+  decryptRecord,
+  encryptRecord,
+  type EncryptedRecord,
+  type RecordFields,
+} from "./records.ts";
 import { encodePosting, tokensForRecord, tokenTag, type IndexSpec } from "./search.ts";
 import type { Mutation } from "./authdb.ts";
 
@@ -49,7 +54,12 @@ export async function prepareMutation(ctx: WriteContext, ops: WriteOp[]): Promis
     if (old) {
       const oldKey = ctx.epochKeys.get(old.epoch);
       if (!oldKey) throw new Error(`missing epoch ${old.epoch} key to unindex ${op.recordId}`);
-      for (const token of tokensForRecord(oldKey, ctx.collection, decryptRecord(oldKey, old), ctx.specs)) {
+      for (const token of tokensForRecord(
+        oldKey,
+        ctx.collection,
+        decryptRecord(oldKey, old),
+        ctx.specs,
+      )) {
         note(removals, token, op.recordId);
       }
     }
@@ -58,7 +68,12 @@ export async function prepareMutation(ctx: WriteContext, ops: WriteOp[]): Promis
       mutation.deleteRecords.push({ collection: ctx.collection, recordId: op.recordId });
       continue;
     }
-    const ref = { dbId: ctx.dbId, collection: ctx.collection, recordId: op.recordId, revision: (old?.revision ?? 0) + 1 };
+    const ref = {
+      dbId: ctx.dbId,
+      collection: ctx.collection,
+      recordId: op.recordId,
+      revision: (old?.revision ?? 0) + 1,
+    };
     mutation.putRecords.push(encryptRecord(ctx.current, ref, op.fields));
     for (const token of tokensForRecord(ctx.current, ctx.collection, op.fields, ctx.specs)) {
       note(additions, token, op.recordId);

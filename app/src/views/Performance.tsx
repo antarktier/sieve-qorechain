@@ -8,13 +8,7 @@ import {
   type PercentilePoint,
 } from "../components";
 import type { StorageStats } from "@sieve/sdk";
-import {
-  percentile,
-  summarize,
-  type PerfOp,
-  type PerfSample,
-  type PerfSummary,
-} from "@sieve/sdk";
+import { percentile, summarize, type PerfOp, type PerfSample, type PerfSummary } from "@sieve/sdk";
 import { messageOf, useSieve } from "../state.tsx";
 import { bytesText, count, msText, Section } from "../ui.tsx";
 import type { Navigate } from "./common.tsx";
@@ -114,8 +108,7 @@ export function Performance({ navigate }: { navigate: Navigate }) {
           </p>
         )}
         <p className="muted small">
-          Reported by the service. Counts match the committed roots; byte sizes are what the service
-          stores.
+          Computed from the encrypted records and posting lists replayed in this browser.
         </p>
       </Section>
 

@@ -1,10 +1,5 @@
 import type { evm } from "./network.ts";
-import {
-  formatEther,
-  type Address,
-  type Hex,
-  type LocalAccount,
-} from "viem";
+import { formatEther, type Address, type Hex, type LocalAccount } from "viem";
 
 export type Call = { to?: Address; data: Hex; value?: bigint };
 
@@ -16,6 +11,7 @@ export async function send(client: typeof evm, account: LocalAccount, call: Call
     client.getChainId(),
     client.getBalance({ address: account.address }),
   ]);
+  if (chainId !== 9800) throw new Error("Unexpected EVM chain ID");
   const estimate = await client.estimateGas({ account: account.address, ...call });
   const gas = (estimate * 13n) / 10n + 10_000n;
   const need = gas * gasPrice + (call.value ?? 0n);
@@ -44,14 +40,18 @@ export async function send(client: typeof evm, account: LocalAccount, call: Call
   return receipt;
 }
 
-
 export function transactionError(error: unknown) {
   let cause = error;
   while (cause && typeof cause === "object") {
-    if ("details" in cause && typeof cause.details === "string" && cause.details.includes("window")) {
+    if (
+      "details" in cause &&
+      typeof cause.details === "string" &&
+      cause.details.includes("window")
+    ) {
       return "Open a registry-scoped Diana EVM window with enough fee allowance, then retry.";
     }
-    if ("status" in cause && cause.status === 403) return "Diana RPC refused the publication. Try a smaller update.";
+    if ("status" in cause && cause.status === 403)
+      return "Diana RPC refused the publication. Try a smaller update.";
     cause = "cause" in cause ? cause.cause : undefined;
   }
   return undefined;

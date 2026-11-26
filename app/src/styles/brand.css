@@ -580,3 +580,37 @@ fieldset {
   font-size: var(--fs-sm);
   color: var(--ink);
 }
+
+/* Long commitments and wide tables stay inside the terminal on small screens. */
+.section-stack,
+.section-stack > section,
+.table-scroll {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.table-scroll {
+  position: relative;
+}
+
+.section-group {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.setting .value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.hash-cell {
+  position: relative;
+}
+
+.sieve-panel .detail-list dd,
+.sieve-panel code {
+  overflow-wrap: anywhere;
+}
+
+.sieve-panel .detail-list dd {
+  margin-inline-start: 0;
+}

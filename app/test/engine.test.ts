@@ -116,3 +116,18 @@ describe("Sieve engine against the local service", () => {
     expect(() => cardFromText(forged)).toThrow(/signature/);
   });
 });
+
+test("concurrent writes do not merge stale previous roots", async () => {
+  const { make } = setup();
+  const owner = make("Owner");
+  const one = await owner.createDatabase("race", patients);
+  const two = await owner.open("race");
+  const writes = await Promise.allSettled([
+    one.write("patients", [{ type: "put", recordId: "a", fields: { ward: "X" } }]),
+    two.write("patients", [{ type: "put", recordId: "b", fields: { ward: "X" } }]),
+  ]);
+  expect(writes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+  const current = await owner.open("race");
+  expect(current.head.state.version).toBe(2);
+  expect(await current.list("patients")).toHaveLength(1);
+});

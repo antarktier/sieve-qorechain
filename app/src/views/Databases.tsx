@@ -10,7 +10,7 @@ export function Databases({ navigate }: { navigate: Navigate }) {
   const { databases, dbId, selectDatabase, identity, client, session, touch } = useSieve();
   return (
     <div className="section-stack">
-      <Section title="Databases on this service">
+      <Section title="Published databases">
         {databases === null ? (
           <p className="muted" role="status">
             Loading databases…
@@ -22,7 +22,7 @@ export function Databases({ navigate }: { navigate: Navigate }) {
           />
         ) : (
           <DataTable<DatabaseSummary>
-            caption="Databases on this service"
+            caption="Published databases"
             rows={databases}
             rowKey={(d) => d.dbId}
             columns={[
@@ -132,14 +132,14 @@ function CreateDatabase({ onCreated }: { onCreated: (dbId: string) => void }) {
         <div className="form-grid">
           <TextField
             label="Database name"
-            hint="Lowercase letters, digits, - or _. Visible to the service."
+            hint="Lowercase letters, digits, - or _. Public on Diana."
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
           <TextField
             label="First collection"
-            hint="Encrypted: the service never sees collection names."
+            hint="Use an opaque name if it is sensitive. Collection identifiers appear on Diana."
             value={collection}
             onChange={(e) => setCollection(e.target.value)}
             required

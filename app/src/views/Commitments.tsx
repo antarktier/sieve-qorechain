@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { stateRoot, toHex } from "@sieve/core";
+import { equalBytes, stateRoot, toHex, type DatabaseState } from "@sieve/core";
 import { Badge, Button, ErrorBanner, GroupedList, SettingRow } from "../components";
 import {
   SCHEMA_COLLECTION,
@@ -10,55 +10,68 @@ import {
 import { parseRecordLeaf } from "@sieve/sdk";
 import { messageOf, useSieve } from "../state.tsx";
 import { count, Hash, Section, StatusLine, TextArea, useAction } from "../ui.tsx";
-import { RequireSession, type Navigate } from "./common.tsx";
+import { commitments, inTest } from "../runtime.ts";
+import type { Navigate } from "./common.tsx";
 
 export function Commitments({ navigate }: { navigate: Navigate }) {
+  const { api, dbId, session, revision } = useSieve();
+  const [state, setState] = useState<DatabaseState>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setState(undefined);
+    setError("");
+    if (!dbId) return;
+    let live = true;
+    void Promise.all([api.database(dbId), commitments.head(dbId)])
+      .then(([database, head]) => {
+        if (
+          !head ||
+          head.version !== database.head.version ||
+          !equalBytes(head.stateRoot, stateRoot(database.head))
+        )
+          throw new Error("Database state differs from the current Diana commitment.");
+        if (live) setState(database.head);
+      })
+      .catch((error: unknown) => {
+        if (live) setError(messageOf(error));
+      });
+    return () => {
+      live = false;
+    };
+  }, [api, dbId, revision]);
   return (
     <div className="section-stack">
-      <RequireSession navigate={navigate}>{(s) => <StateView session={s} />}</RequireSession>
+      {error && <ErrorBanner errors={[{ message: error }]} />}
+      {state?.dbId === dbId && <StateView state={state} session={session} />}
+      {!dbId && <p className="muted">Choose a database to inspect its commitment.</p>}
+      {dbId && !state && !error && <p role="status">Checking the Diana commitment…</p>}
+      {state && !session && (
+        <Button variant="text" onClick={() => navigate("/keys")}>
+          Unlock an identity to check decrypted records
+        </Button>
+      )}
       <BundleVerifier />
     </div>
   );
 }
 
-function StateView({ session }: { session: DatabaseSession }) {
-  const { client, config, revision } = useSieve();
-  const [committed, setCommitted] = useState<
-    { version: number; stateRoot: string } | null | undefined
-  >(undefined);
+function StateView({
+  state: s,
+  session,
+}: {
+  state: DatabaseState;
+  session: DatabaseSession | null;
+}) {
+  const { config } = useSieve();
   const integrity = useAction();
-  const s = session.head.state;
-
-  useEffect(() => {
-    let live = true;
-    client!.commitments.head(session.dbId).then(
-      (c) => live && setCommitted(c ? { version: c.version, stateRoot: toHex(c.stateRoot) } : null),
-      () => live && setCommitted(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [client, session, revision]);
-
-  const matches =
-    committed &&
-    committed.version === s.version &&
-    committed.stateRoot === toHex(session.head.stateRoot);
   return (
     <>
       <Section
         title="Committed state"
-        action={
-          committed !== undefined &&
-          (matches ? (
-            <Badge tone="success">Service matches commitment</Badge>
-          ) : (
-            <Badge tone="danger">Mismatch</Badge>
-          ))
-        }
+        action={<Badge tone="success">Matches Diana commitment</Badge>}
       >
         <GroupedList label="Committed state">
-          <SettingRow label="Commitment source" value={client!.commitments.describe} />
+          <SettingRow label="Commitment source" value={commitments.describe} />
           {config?.registry && (
             <SettingRow
               label="Registry contract"
@@ -89,70 +102,68 @@ function StateView({ session }: { session: DatabaseSession }) {
           <SettingRow label="Key epoch" value={count(s.epoch)} />
         </GroupedList>
       </Section>
-      <Section title="Database integrity">
-        <div className="surface-card card-pad">
-          <p className="muted">
-            Downloads the full public manifest, recomputes both Merkle roots, and checks every
-            collection listing for omissions and tampering.
-          </p>
-          <ErrorBanner
-            errors={
-              integrity.error ? [{ message: `Integrity check failed: ${integrity.error}` }] : []
-            }
-          />
-          <div className="actions">
-            <Button
-              variant="secondary"
-              disabled={integrity.busy}
-              onClick={() =>
-                void integrity.run(
-                  async () => {
-                    const manifest = await session.manifest();
-                    const collections = new Set(
-                      manifest.recordLeaves.map((l) => parseRecordLeaf(l).collection),
-                    );
-                    let records = 0;
-                    for (const c of collections) {
-                      const rows = await session.list(c, false);
-                      if (c !== SCHEMA_COLLECTION) records += rows.length;
-                    }
-                    collections.delete(SCHEMA_COLLECTION);
-                    return {
-                      records,
-                      lists: manifest.indexLeaves.length,
-                      collections: collections.size,
-                    };
-                  },
-                  (r) =>
-                    `Verified ${count(r.records)} records in ${count(r.collections)} ${r.collections === 1 ? "collection" : "collections"}, the encrypted schema, and ${count(r.lists)} posting lists against version ${count(s.version)}.`,
-                )
+      {session && (
+        <Section title="Database integrity">
+          <div className="surface-card card-pad">
+            <p className="muted">
+              Reconstructs the public manifest, recomputes both Merkle roots, and checks every
+              collection listing for omissions and tampering.
+            </p>
+            <ErrorBanner
+              errors={
+                integrity.error ? [{ message: `Integrity check failed: ${integrity.error}` }] : []
               }
-            >
-              {integrity.busy ? "Checking…" : "Check integrity"}
-            </Button>
+            />
+            <div className="actions">
+              <Button
+                variant="secondary"
+                disabled={integrity.busy}
+                onClick={() =>
+                  void integrity.run(
+                    async () => {
+                      const manifest = await session.manifest();
+                      const collections = new Set(
+                        manifest.recordLeaves.map((l) => parseRecordLeaf(l).collection),
+                      );
+                      let records = 0;
+                      for (const c of collections) {
+                        const rows = await session.list(c, false);
+                        if (c !== SCHEMA_COLLECTION) records += rows.length;
+                      }
+                      collections.delete(SCHEMA_COLLECTION);
+                      return {
+                        records,
+                        lists: manifest.indexLeaves.length,
+                        collections: collections.size,
+                      };
+                    },
+                    (r) =>
+                      `Verified ${count(r.records)} records in ${count(r.collections)} ${r.collections === 1 ? "collection" : "collections"}, the encrypted schema, and ${count(r.lists)} posting lists against version ${count(s.version)}.`,
+                  )
+                }
+              >
+                {integrity.busy ? "Checking…" : "Check integrity"}
+              </Button>
+            </div>
+            <StatusLine status={integrity.status} />
           </div>
-          <StatusLine status={integrity.status} />
-        </div>
-      </Section>
+        </Section>
+      )}
     </>
   );
 }
 
 function BundleVerifier() {
-  const { client, api } = useSieve();
   const [text, setText] = useState("");
   const [result, setResult] = useState<BundleCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const verifyNow = async (input: string) => {
-    if (!client) return;
     setBusy(true);
     setError(null);
     setResult(null);
     try {
-      const raw = JSON.parse(input) as { dbId?: string };
-      const history = raw.dbId ? await api.versions(raw.dbId).catch(() => undefined) : undefined;
-      setResult(await verifyBundle(input, client.commitments, history));
+      setResult(await verifyBundle(input, commitments));
     } catch (e) {
       setError(messageOf(e));
     } finally {
@@ -187,13 +198,26 @@ function BundleVerifier() {
         </label>
         <ErrorBanner errors={error ? [{ message: `Proof rejected: ${error}` }] : []} />
         <div className="actions">
-          <Button type="submit" disabled={busy || !text.trim() || !client}>
+          <Button type="submit" disabled={busy || !text.trim()}>
             {busy ? "Verifying…" : "Verify proof"}
           </Button>
-          {!client && (
-            <span className="muted small">
-              Create your keys first; verification runs with this browser&rsquo;s engine.
-            </span>
+          {!inTest && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              onClick={() => {
+                void fetch("/demo-proof.json")
+                  .then(async (response) => {
+                    if (!response.ok) throw new Error("Could not load the Diana proof");
+                    const proof = await response.text();
+                    setText(proof);
+                    await verifyNow(proof);
+                  })
+                  .catch((error: unknown) => setError(messageOf(error)));
+              }}
+            >
+              Verify Diana demo proof
+            </Button>
           )}
         </div>
         {result && (

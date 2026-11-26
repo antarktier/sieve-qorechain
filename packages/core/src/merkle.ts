@@ -52,6 +52,44 @@ export function inclusionProof(leaves: Uint8Array[], index: number): InclusionPr
   return { index, size: leaves.length, path: pathOf(index, leaves.map(leafHash)) };
 }
 
+/** Precompute subtree hashes when producing more than one proof from the same snapshot. */
+export function inclusionProver(leaves: Uint8Array[]): (index: number) => InclusionProof {
+  const hashes = new Map<number, Map<number, Uint8Array>>();
+  function populate(start: number, size: number): Uint8Array {
+    const hash =
+      size === 1
+        ? leafHash(leaves[start]!)
+        : (() => {
+            const split = largestPowerOfTwoBelow(size);
+            return nodeHash(populate(start, split), populate(start + split, size - split));
+          })();
+    let ranges = hashes.get(start);
+    if (!ranges) hashes.set(start, (ranges = new Map()));
+    ranges.set(size, hash);
+    return hash;
+  }
+  if (leaves.length) populate(0, leaves.length);
+  return (index) => {
+    if (!Number.isInteger(index) || index < 0 || index >= leaves.length)
+      throw new RangeError("Leaf index outside tree");
+    let start = 0;
+    let size = leaves.length;
+    const path: Uint8Array[] = [];
+    while (size > 1) {
+      const split = largestPowerOfTwoBelow(size);
+      if (index < start + split) {
+        path.push(hashes.get(start + split)!.get(size - split)!);
+        size = split;
+      } else {
+        path.push(hashes.get(start)!.get(split)!);
+        start += split;
+        size -= split;
+      }
+    }
+    return { index, size: leaves.length, path: path.reverse() };
+  };
+}
+
 /** Recomputes the root from a leaf and its audit path (RFC 9162 section 2.1.3.2). */
 export function rootFromProof(leaf: Uint8Array, proof: InclusionProof): Uint8Array {
   const { index, size, path } = proof;
@@ -79,7 +117,11 @@ export function rootFromProof(leaf: Uint8Array, proof: InclusionProof): Uint8Arr
   return hash;
 }
 
-export function verifyInclusion(leaf: Uint8Array, proof: InclusionProof, root: Uint8Array): boolean {
+export function verifyInclusion(
+  leaf: Uint8Array,
+  proof: InclusionProof,
+  root: Uint8Array,
+): boolean {
   try {
     return equalBytes(rootFromProof(leaf, proof), root);
   } catch {

@@ -1,6 +1,12 @@
 import { compareBytes, equalBytes, fromUtf8, toHex, utf8 } from "./bytes.ts";
 import { PROTOCOL } from "./keys.ts";
-import { inclusionProof, merkleRoot, verifyInclusion, type InclusionProof } from "./merkle.ts";
+import {
+  inclusionProof,
+  inclusionProver,
+  merkleRoot,
+  verifyInclusion,
+  type InclusionProof,
+} from "./merkle.ts";
 import { recordLeaf, type EncryptedRecord } from "./records.ts";
 import {
   decodePosting,
@@ -33,8 +39,14 @@ export interface Snapshot {
 
 export const emptySnapshot = (): Snapshot => ({ records: new Map(), postings: new Map() });
 
-const keyOrder = (a: { collection: string; recordId: string }, b: { collection: string; recordId: string }) =>
-  compareBytes(utf8(recordKey(a.collection, a.recordId)), utf8(recordKey(b.collection, b.recordId)));
+const keyOrder = (
+  a: { collection: string; recordId: string },
+  b: { collection: string; recordId: string },
+) =>
+  compareBytes(
+    utf8(recordKey(a.collection, a.recordId)),
+    utf8(recordKey(b.collection, b.recordId)),
+  );
 
 export function sortedRecords(snapshot: Snapshot): EncryptedRecord[] {
   return [...snapshot.records.values()].sort(keyOrder);
@@ -56,7 +68,8 @@ export const indexLeafData = (entry: IndexEntry): IndexLeafData => ({
   listRoot: postingListRoot(entry.entries),
 });
 
-const leafBytes = (leaf: IndexLeafData): Uint8Array => indexLeaf(leaf.tag, leaf.count, leaf.listRoot);
+const leafBytes = (leaf: IndexLeafData): Uint8Array =>
+  indexLeaf(leaf.tag, leaf.count, leaf.listRoot);
 
 export interface Roots {
   recordsRoot: Uint8Array;
@@ -146,11 +159,16 @@ export interface QueryAnswer {
 }
 
 /** Server side: answers a query for search tokens. Learns the tokens' posting lists. */
-export function answerQuery(snapshot: Snapshot, tokens: Uint8Array[], collection?: string): QueryAnswer {
+export function answerQuery(
+  snapshot: Snapshot,
+  tokens: Uint8Array[],
+  collection?: string,
+): QueryAnswer {
   const index = sortedIndex(snapshot);
   const leaves = index.map((entry) => leafBytes(indexLeafData(entry)));
   const recordList = sortedRecords(snapshot);
-  const recordLeaves = recordList.map(recordLeaf);
+  const proveRecord = inclusionProver(recordList.map(recordLeaf));
+  const proveIndex = inclusionProver(leaves);
   const recordPos = new Map(recordList.map((r, i) => [recordKey(r.collection, r.recordId), i]));
   const wanted = new Map<number, RecordWithProof>();
 
@@ -167,17 +185,22 @@ export function answerQuery(snapshot: Snapshot, tokens: Uint8Array[], collection
     if (hit && equalBytes(hit.tag, tag)) {
       hit.entries.forEach((entry, position) => {
         const id = decodePosting(token, position, entry);
-        for (const [key, i] of recordPos) {
-          if ((collection === undefined ? key.endsWith(`\u0000${id}`) : key === recordKey(collection, id)) && !wanted.has(i)) {
-            wanted.set(i, { record: recordList[i]!, proof: inclusionProof(recordLeaves, i) });
+        if (collection !== undefined) {
+          const i = recordPos.get(recordKey(collection, id));
+          if (i !== undefined && !wanted.has(i))
+            wanted.set(i, { record: recordList[i]!, proof: proveRecord(i) });
+        } else {
+          for (const [key, i] of recordPos) {
+            if (key.endsWith(`\u0000${id}`) && !wanted.has(i))
+              wanted.set(i, { record: recordList[i]!, proof: proveRecord(i) });
           }
         }
       });
-      return { kind: "present", leafIndex: inclusionProof(leaves, lo), entries: hit.entries };
+      return { kind: "present", leafIndex: proveIndex(lo), entries: hit.entries };
     }
     const at = (i: number) =>
       i >= 0 && i < index.length
-        ? { leaf: indexLeafData(index[i]!), proof: inclusionProof(leaves, i) }
+        ? { leaf: indexLeafData(index[i]!), proof: proveIndex(i) }
         : undefined;
     return { kind: "absent", left: at(lo - 1), right: at(lo) };
   });
@@ -233,23 +256,32 @@ export function verifyQuery(
     }
     const { left, right } = reply;
     const check = (side: { leaf: IndexLeafData; proof: InclusionProof }) => {
-      if (side.proof.size !== roots.indexCount || !verifyInclusion(leafBytes(side.leaf), side.proof, roots.indexRoot)) {
+      if (
+        side.proof.size !== roots.indexCount ||
+        !verifyInclusion(leafBytes(side.leaf), side.proof, roots.indexRoot)
+      ) {
         throw new VerificationError("absence neighbour is not in the committed index");
       }
     };
     if (left) check(left);
     if (right) check(right);
-    if (left && compareBytes(left.leaf.tag, tag) >= 0) throw new VerificationError("left neighbour not below tag");
-    if (right && compareBytes(right.leaf.tag, tag) <= 0) throw new VerificationError("right neighbour not above tag");
+    if (left && compareBytes(left.leaf.tag, tag) >= 0)
+      throw new VerificationError("left neighbour not below tag");
+    if (right && compareBytes(right.leaf.tag, tag) <= 0)
+      throw new VerificationError("right neighbour not above tag");
     const leftIndex = left ? left.proof.index : -1;
     const rightIndex = right ? right.proof.index : roots.indexCount;
-    if (rightIndex !== leftIndex + 1) throw new VerificationError("absence neighbours are not adjacent");
+    if (rightIndex !== leftIndex + 1)
+      throw new VerificationError("absence neighbours are not adjacent");
     return { recordIds: [], provenAbsent: true };
   });
 
   const records = new Map<string, EncryptedRecord>();
   for (const { record, proof } of answer.records) {
-    if (proof.size !== roots.recordsCount || !verifyInclusion(recordLeaf(record), proof, roots.recordsRoot)) {
+    if (
+      proof.size !== roots.recordsCount ||
+      !verifyInclusion(recordLeaf(record), proof, roots.recordsRoot)
+    ) {
       throw new VerificationError(`record ${record.recordId} is not in the committed state`);
     }
     if (record.collection === collection) records.set(record.recordId, record);
@@ -263,7 +295,11 @@ export function verifyQuery(
 }
 
 /** Fetching one record by id with a proof (or verified absence via the manifest). */
-export function proveRecord(snapshot: Snapshot, collection: string, recordId: string): RecordWithProof | undefined {
+export function proveRecord(
+  snapshot: Snapshot,
+  collection: string,
+  recordId: string,
+): RecordWithProof | undefined {
   const list = sortedRecords(snapshot);
   const i = list.findIndex((r) => r.collection === collection && r.recordId === recordId);
   if (i < 0) return undefined;
@@ -309,7 +345,9 @@ export function applyMutationToManifest(manifest: Manifest, mutation: Mutation):
     const key = recordKey(record.collection, record.recordId);
     const previous = records.get(key);
     if (previous && record.revision <= previous.id.revision) {
-      throw new Error(`record ${record.collection}/${record.recordId} revision must increase (was ${previous.id.revision})`);
+      throw new Error(
+        `record ${record.collection}/${record.recordId} revision must increase (was ${previous.id.revision})`,
+      );
     }
     const leaf = recordLeaf(record);
     records.set(key, { id: parseRecordLeaf(leaf), leaf });
@@ -337,7 +375,8 @@ const RECORD_LEAF_PREFIX = utf8(`${PROTOCOL}/record-leaf`);
 
 /** Reads the public identity fields out of a committed record leaf. */
 export function parseRecordLeaf(leaf: Uint8Array): LeafIdentity {
-  if (!equalBytes(leaf.subarray(0, RECORD_LEAF_PREFIX.length), RECORD_LEAF_PREFIX)) throw new Error("not a record leaf");
+  if (!equalBytes(leaf.subarray(0, RECORD_LEAF_PREFIX.length), RECORD_LEAF_PREFIX))
+    throw new Error("not a record leaf");
   const view = new DataView(leaf.buffer, leaf.byteOffset, leaf.byteLength);
   let at = RECORD_LEAF_PREFIX.length;
   const take = (): string => {
@@ -368,7 +407,11 @@ export interface StoredView {
  * Server side, storage-backed version of `answerQuery`: same answer, but loads only
  * the posting lists and records the tokens reach.
  */
-export async function answerQueryFrom(view: StoredView, collection: string, tokens: Uint8Array[]): Promise<QueryAnswer> {
+export async function answerQueryFrom(
+  view: StoredView,
+  collection: string,
+  tokens: Uint8Array[],
+): Promise<QueryAnswer> {
   const { indexLeaves, recordLeaves } = view.manifest;
   const leaves = indexLeaves.map(leafBytes);
   const positions = tokens.map((token) => {
@@ -383,7 +426,9 @@ export async function answerQueryFrom(view: StoredView, collection: string, toke
     const hit = indexLeaves[lo] && equalBytes(indexLeaves[lo]!.tag, tag);
     return { token, lo, hit };
   });
-  const entries = await view.postings(positions.filter((p) => p.hit).map((p) => toHex(indexLeaves[p.lo]!.tag)));
+  const entries = await view.postings(
+    positions.filter((p) => p.hit).map((p) => toHex(indexLeaves[p.lo]!.tag)),
+  );
   const ids = new Set<string>();
   const answers = positions.map(({ token, lo, hit }): TokenAnswer => {
     if (hit) {
@@ -393,7 +438,9 @@ export async function answerQueryFrom(view: StoredView, collection: string, toke
       return { kind: "present", leafIndex: inclusionProof(leaves, lo), entries: list };
     }
     const at = (i: number) =>
-      i >= 0 && i < indexLeaves.length ? { leaf: indexLeaves[i]!, proof: inclusionProof(leaves, i) } : undefined;
+      i >= 0 && i < indexLeaves.length
+        ? { leaf: indexLeaves[i]!, proof: inclusionProof(leaves, i) }
+        : undefined;
     return { kind: "absent", left: at(lo - 1), right: at(lo) };
   });
   const keyIndex = new Map(

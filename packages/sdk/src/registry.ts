@@ -39,7 +39,10 @@ export const registryAbi = [
     type: "function",
     name: "rootAt",
     stateMutability: "view",
-    inputs: [{ name: "dbKey", type: "bytes32" }, { name: "version", type: "uint64" }],
+    inputs: [
+      { name: "dbKey", type: "bytes32" },
+      { name: "version", type: "uint64" },
+    ],
     outputs: [{ name: "root", type: "bytes32" }],
   },
 ] as const satisfies Abi;
@@ -55,9 +58,14 @@ export function chainRegistry(config: ServiceConfig, rpc?: PublicClient): Commit
     describe: `Registry ${registry} on EVM chain ${config.evmChainId}`,
     registry,
     async rootAt(dbId, version) {
-      return fromHex(await client.readContract({
-        address: registry, abi: registryAbi, functionName: "rootAt", args: [dbKeyOf(dbId), BigInt(version)],
-      }));
+      return fromHex(
+        await client.readContract({
+          address: registry,
+          abi: registryAbi,
+          functionName: "rootAt",
+          args: [dbKeyOf(dbId), BigInt(version)],
+        }),
+      );
     },
     async head(dbId) {
       const [version, root] = await client.readContract({

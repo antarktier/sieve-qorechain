@@ -7,6 +7,7 @@ import {
   encryptRecord,
   generateEpochKey,
   inclusionProof,
+  inclusionProver,
   keywords,
   merkleRoot,
   searchToken,
@@ -44,7 +45,9 @@ describe("merkle (RFC 6962)", () => {
         if (proof.path.length > 0) {
           const path = proof.path.map((node, j) => (j === 0 ? node.map((b) => b ^ 1) : node));
           expect(verifyInclusion(leaves[i]!, { ...proof, path }, root)).toBe(false);
-          expect(verifyInclusion(leaves[i]!, { ...proof, path: proof.path.slice(1) }, root)).toBe(false);
+          expect(verifyInclusion(leaves[i]!, { ...proof, path: proof.path.slice(1) }, root)).toBe(
+            false,
+          );
         }
       }
     }
@@ -110,4 +113,23 @@ test("state root changes with every committed field", () => {
   expect(toHex(stateRoot({ ...base, version: 2 }))).not.toBe(root);
   expect(toHex(stateRoot({ ...base, epoch: 1 }))).not.toBe(root);
   expect(toHex(stateRoot({ ...base, dbId: "db-2" }))).not.toBe(root);
+});
+
+test("rewriting a posting at the same position uses a fresh nonce", () => {
+  const token = new Uint8Array(32).fill(7);
+  const first = encodePosting(token, 0, "sample");
+  const second = encodePosting(token, 0, "sample");
+  expect(first.label).toEqual(second.label);
+  expect(first.value).not.toEqual(second.value);
+  expect(decodePosting(token, 0, first)).toBe("sample");
+  expect(decodePosting(token, 0, second)).toBe("sample");
+});
+
+test("batch proofs match individual paths at every leaf", () => {
+  for (let size = 1; size <= 32; size += 1) {
+    const leaves = Array.from({ length: size }, (_, index) => Uint8Array.of(index));
+    const prove = inclusionProver(leaves);
+    for (let index = 0; index < size; index += 1)
+      expect(prove(index)).toEqual(inclusionProof(leaves, index));
+  }
 });

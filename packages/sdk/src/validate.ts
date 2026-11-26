@@ -42,7 +42,11 @@ const reject = (message: string): never => {
   throw new UpdateRejected(message);
 };
 
-export function validateUpdate(head: ValidatedHead | null, update: SignedUpdate, registry: string = NO_REGISTRY): ValidatedUpdate {
+export function validateUpdate(
+  head: ValidatedHead | null,
+  update: SignedUpdate,
+  registry: string = NO_REGISTRY,
+): ValidatedUpdate {
   let state: DatabaseState;
   let mutation: Mutation;
   let signer: Uint8Array;
@@ -61,10 +65,12 @@ export function validateUpdate(head: ValidatedHead | null, update: SignedUpdate,
   const expected = head ? head.state.version + 1 : 1;
   if (state.version !== expected) reject(`version must be ${expected}`);
   const prev = head ? stateRoot(head.state) : GENESIS_PREV_ROOT;
-  if (!equalBytes(state.prevStateRoot, prev)) reject("prevStateRoot does not link to the current head");
+  if (!equalBytes(state.prevStateRoot, prev))
+    reject("prevStateRoot does not link to the current head");
   if (head && state.epoch < head.state.epoch) reject("epoch cannot decrease");
   if (!head && state.epoch !== 0) reject("genesis must use epoch 0");
-  if (!verify(signer, updateMessage(state, registry), signature)) reject("invalid ML-DSA-87 signature");
+  if (!verify(signer, updateMessage(state, registry), signature))
+    reject("invalid ML-DSA-87 signature");
 
   if (update.members) {
     try {
@@ -74,27 +80,34 @@ export function validateUpdate(head: ValidatedHead | null, update: SignedUpdate,
     }
   }
   if (members.length === 0 || !members.some(canAdmin)) reject("a database needs an active owner");
-  if (!equalBytes(aclRoot(members), state.aclRoot)) reject("aclRoot does not match the member list");
+  if (!equalBytes(aclRoot(members), state.aclRoot))
+    reject("aclRoot does not match the member list");
 
   const authority = head ? head.members : members;
   const author = authority.find((m) => equalBytes(m.signPublicKey, signer));
   if (!author || !canWrite(author)) reject("signer is not an active writer");
   const aclChanged = !!head && !equalBytes(head.state.aclRoot, state.aclRoot);
   const epochChanged = !!head && state.epoch !== head.state.epoch;
-  if ((aclChanged || epochChanged) && !canAdmin(author!)) reject("only an owner can change access or rotate keys");
+  if ((aclChanged || epochChanged) && !canAdmin(author!))
+    reject("only an owner can change access or rotate keys");
 
   if (head && update.members) {
     for (const old of head.members) {
       const now = members.find((m) => m.memberId === old.memberId);
       if (!now) reject(`member ${old.label} cannot be deleted; mark it revoked`);
-      if (old.revokedVersion !== null && now!.revokedVersion !== old.revokedVersion) reject("revocations are permanent");
+      if (old.revokedVersion !== null && now!.revokedVersion !== old.revokedVersion)
+        reject("revocations are permanent");
       if (old.revokedVersion === null && now!.revokedVersion !== null) {
-        if (now!.revokedVersion !== state.version) reject("revokedVersion must equal the revoking version");
+        if (now!.revokedVersion !== state.version)
+          reject("revokedVersion must equal the revoking version");
         if (!epochChanged) reject("revoking a member must rotate to a new epoch");
       }
     }
     for (const m of members) {
-      if (!head.members.some((old) => old.memberId === m.memberId) && m.addedVersion !== state.version) {
+      if (
+        !head.members.some((old) => old.memberId === m.memberId) &&
+        m.addedVersion !== state.version
+      ) {
         reject(`new member ${m.label} must have addedVersion ${state.version}`);
       }
     }
@@ -102,14 +115,20 @@ export function validateUpdate(head: ValidatedHead | null, update: SignedUpdate,
 
   let envelopes: ValidatedUpdate["envelopes"];
   try {
-    envelopes = (update.envelopes ?? []).map((e) => ({ memberId: e.memberId, epoch: e.epoch, envelope: bytes(e.envelope, "envelope") }));
+    envelopes = (update.envelopes ?? []).map((e) => ({
+      memberId: e.memberId,
+      epoch: e.epoch,
+      envelope: bytes(e.envelope, "envelope"),
+    }));
   } catch (error) {
     throw new UpdateRejected(error instanceof Error ? error.message : String(error));
   }
   const active = members.filter((m) => m.revokedVersion === null);
   for (const e of envelopes) {
-    if (!Number.isSafeInteger(e.epoch) || e.epoch < 0 || e.epoch > state.epoch) reject("envelope epoch out of range");
-    if (!active.some((m) => m.memberId === e.memberId)) reject(`envelope for ${e.memberId} who is not an active member`);
+    if (!Number.isSafeInteger(e.epoch) || e.epoch < 0 || e.epoch > state.epoch)
+      reject("envelope epoch out of range");
+    if (!active.some((m) => m.memberId === e.memberId))
+      reject(`envelope for ${e.memberId} who is not an active member`);
   }
   if (!head || epochChanged) {
     for (const m of active) {
@@ -133,7 +152,10 @@ export function validateUpdate(head: ValidatedHead | null, update: SignedUpdate,
   }
   let manifest: Manifest;
   try {
-    manifest = applyMutationToManifest(head?.manifest ?? { recordLeaves: [], indexLeaves: [] }, mutation);
+    manifest = applyMutationToManifest(
+      head?.manifest ?? { recordLeaves: [], indexLeaves: [] },
+      mutation,
+    );
   } catch (error) {
     throw new UpdateRejected(error instanceof Error ? error.message : String(error));
   }

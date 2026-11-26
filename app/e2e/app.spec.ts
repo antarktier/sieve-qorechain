@@ -1,9 +1,10 @@
 import { mkdir, readFile } from "node:fs/promises";
+import { dianaAccount } from "@sieve/sdk";
+import { ownerPhrase, readerPhrase } from "./fixtures.ts";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-const api = `http://127.0.0.1:${process.env.SIEVE_E2E_API_PORT ?? "28931"}`;
-const shots = process.env.SIEVE_SCREENSHOTS;
+const shots = process.env.SIEVE_SCREENSHOTS ?? "/workspace/sieve-shots";
 
 const routes = [
   ["/", "Databases"],
@@ -31,11 +32,26 @@ async function audit(page: Page, name: string) {
   ).toEqual([]);
 }
 
-async function createKeys(page: Page, label: string) {
-  await page.goto("/keys");
-  await page.getByLabel("Display name").fill(label);
-  await page.getByRole("button", { name: "Create keys" }).click();
-  await expect(page.getByRole("heading", { name: label })).toBeVisible();
+async function go(page: Page, path: string) {
+  const label =
+    (
+      { "/": "Databases", "/history": "History", "/commitments": "Commitments" } as Record<
+        string,
+        string
+      >
+    )[path] ?? routes.find(([route]) => route === path)![1];
+  await page
+    .getByRole("button", { name: label, exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+}
+
+async function createKeys(page: Page, label: string, phrase: string) {
+  await page.getByLabel("Identity label").fill(label);
+  await page.getByLabel("Diana recovery phrase").fill(phrase);
+  await page.getByRole("button", { name: "Unlock identity" }).click();
+  await expect(page.getByText("Native account", { exact: true })).toBeVisible();
 }
 
 test("owner creates, writes, queries with proofs, shares, revokes and detects tampering", async ({
@@ -46,11 +62,13 @@ test("owner creates, writes, queries with proofs, shares, revokes and detects ta
   page.on("pageerror", (e) => errors.push(e.message));
   if (shots) await mkdir(shots, { recursive: true });
 
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
-  await expect(page.getByText("LOCAL DEVNET · NO CHAIN")).toBeVisible();
-  await createKeys(page, "Ada Owner");
+  await expect(page.getByText("Local devnet (automated tests)")).toBeVisible();
+  await go(page, "/keys");
+  await createKeys(page, "Ada Owner", ownerPhrase);
 
-  await page.goto("/");
+  await go(page, "/");
   await page.getByLabel("Database name").fill("clinic");
   await page.getByLabel("First collection").fill("patients");
   await page.getByLabel("Field 1", { exact: true }).fill("ward");
@@ -100,7 +118,7 @@ test("owner creates, writes, queries with proofs, shares, revokes and detects ta
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect(page.getByRole("heading", { name: "3 records" })).toBeVisible({ timeout: 30_000 });
 
-  await page.goto("/query");
+  await go(page, "/query");
   await page.getByLabel("Condition 1 value").fill("chest");
   await choose(page, "Condition 1 field", "notes · keywords");
   await page.getByRole("button", { name: "Run verified query" }).click();
@@ -118,8 +136,8 @@ test("owner creates, writes, queries with proofs, shares, revokes and detects ta
   const bundle = await readFile((await download.path())!, "utf8");
   expect(JSON.parse(bundle).kind).toBe("sieve-proof-bundle-v1");
 
-  await page.goto("/commitments");
-  await expect(page.getByText("Service matches commitment")).toBeVisible({ timeout: 30_000 });
+  await go(page, "/commitments");
+  await expect(page.getByText("Matches Diana commitment")).toBeVisible({ timeout: 30_000 });
   await page.getByLabel("Proof bundle JSON").fill(bundle);
   await page.getByRole("button", { name: "Verify proof" }).click();
   await expect(page.getByText("Matches the latest commitment")).toBeVisible({ timeout: 30_000 });
@@ -133,29 +151,33 @@ test("owner creates, writes, queries with proofs, shares, revokes and detects ta
   await page.getByRole("button", { name: "Verify proof" }).click();
   await expect(page.getByRole("alert")).toContainText("Proof rejected");
 
-  await page.goto("/history");
+  await go(page, "/history");
   await expect(page.getByText("Every version verified")).toBeVisible({ timeout: 30_000 });
 
   // A second person in a separate browser profile.
   const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const reader = await other.newPage();
-  await createKeys(reader, "Ben Reader");
+  await reader.goto("/keys");
+  await createKeys(reader, "Ben Reader", readerPhrase);
   const [cardFile] = await Promise.all([
     reader.waitForEvent("download"),
-    reader.getByRole("button", { name: "Download card" }).click(),
+    reader.getByRole("button", { name: "Download public recipient card" }).click(),
   ]);
   const card = await readFile((await cardFile.path())!, "utf8");
 
-  await page.goto("/access");
+  await go(page, "/access");
   await page.getByLabel("Recipient card").fill(card);
+  await page
+    .getByLabel("Recipient EVM address")
+    .fill(dianaAccount("Ben Reader", readerPhrase).account.address);
   await page.getByRole("button", { name: "Grant access" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Granted Ben Reader" })).toBeVisible({
     timeout: 30_000,
   });
 
-  await reader.goto("/");
+  await go(reader, "/");
   await reader.getByRole("button", { name: "Open clinic" }).click();
-  await reader.goto("/records");
+  await go(reader, "/records");
   await expect(reader.getByRole("heading", { name: "3 records" })).toBeVisible({ timeout: 30_000 });
   await expect(reader.getByRole("button", { name: "New record" })).toHaveCount(0);
 
@@ -167,47 +189,32 @@ test("owner creates, writes, queries with proofs, shares, revokes and detects ta
   await expect(page.getByText("Revoked in v")).toBeVisible();
   await other.close();
 
-  // The service turns malicious.
-  await page.request.post(`${api}/__test/attack`, { data: { omitRecord: true } });
-  await page.goto("/records");
-  await expect(page.getByRole("alert")).toContainText("omitted record", { timeout: 30_000 });
-  await page.request.post(`${api}/__test/attack`, { data: { omitRecord: false, rollback: true } });
-  await page.goto("/records");
-  await expect(page.getByRole("alert")).toContainText("Rollback detected", { timeout: 30_000 });
-  await page.request.post(`${api}/__test/attack`, { data: { rollback: false } });
-
-  for (const [path, title] of routes) {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await page.waitForLoadState("networkidle");
-    await audit(page, path);
-    if (shots)
-      await page.screenshot({
-        path: `${shots}/${path === "/" ? "databases" : path.slice(1)}-desktop.png`,
-        fullPage: true,
-      });
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+    for (const theme of ["Light", "Dark"]) {
+      await choose(page, "Theme", theme);
+      for (const [path, title] of routes) {
+        await go(page, path);
+        await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+        await page.waitForLoadState("networkidle");
+        const name = `${path === "/" ? "databases" : path.slice(1)}-${theme.toLowerCase()}-${width}`;
+        await audit(page, name);
+        expect(
+          await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+          name,
+        ).toBe(true);
+        await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
+      }
+    }
   }
-  await page.setViewportSize({ width: 390, height: 844 });
-  for (const [path, title] of routes) {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await page.waitForLoadState("networkidle");
-    await audit(page, `${path} mobile`);
-    if (shots)
-      await page.screenshot({
-        path: `${shots}/${path === "/" ? "databases" : path.slice(1)}-mobile.png`,
-        fullPage: true,
-      });
-  }
-  await page.emulateMedia({ colorScheme: "dark" });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  for (const [path] of routes) {
-    await page.goto(path);
-    await page.waitForLoadState("networkidle");
-    await audit(page, `${path} dark`);
-  }
-  if (shots)
-    (await page.goto("/query"),
-      await page.screenshot({ path: `${shots}/query-dark-desktop.png`, fullPage: true }));
   expect(errors).toEqual([]);
+});
+
+test("production uses Diana and verifies a live proof without keys", async ({ page }) => {
+  const origin = process.env.SIEVE_RELEASE_ORIGIN ?? "http://127.0.0.1:15298";
+  await page.goto(`${origin}/commitments`);
+  await expect(page.getByText("Diana Testnet", { exact: true })).toBeVisible();
+  await expect(page.getByText("Local devnet (automated tests)")).toHaveCount(0);
+  await page.getByRole("button", { name: "Verify Diana demo proof" }).click();
+  await expect(page.getByText("Matches the latest commitment")).toBeVisible({ timeout: 25_000 });
 });

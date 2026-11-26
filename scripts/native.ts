@@ -137,7 +137,13 @@ async function prepareNative(
   };
 }
 
-export async function sendNative(identity: Identity, message: Message, amount = 0n, hybrid = true, requirePossession = true) {
+export async function sendNative(
+  identity: Identity,
+  message: Message,
+  amount = 0n,
+  hybrid = true,
+  requirePossession = true,
+) {
   const prepared = await prepareNative(identity, message, amount, hybrid, requirePossession);
   const hash = await prepared.submit();
   const receipt = await waitForTx(new RestClient(rest), hash.slice(2));
@@ -146,7 +152,16 @@ export async function sendNative(identity: Identity, message: Message, amount = 
 }
 
 export async function openRegistryWindow(identity: Identity, targets: `0x${string}`[]) {
-  return sendNative(identity, registry.encodeAsAny(openEvmWindowMsg({
-    sender: identity.bech32, blocks: 1000n, maxTxs: 24n, maxValue: 800_000n, allowedTargets: targets,
-  })));
+  return sendNative(
+    identity,
+    registry.encodeAsAny(
+      openEvmWindowMsg({
+        sender: identity.bech32,
+        blocks: 1000n,
+        maxTxs: 24n,
+        maxValue: 800_000n,
+        allowedTargets: targets,
+      }),
+    ),
+  );
 }

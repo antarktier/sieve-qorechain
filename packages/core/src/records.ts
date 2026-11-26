@@ -48,18 +48,31 @@ export function canonicalFields(fields: RecordFields): string {
   return JSON.stringify(sorted);
 }
 
-export function encryptRecord(key: EpochKey, ref: RecordRef, fields: RecordFields): EncryptedRecord {
+export function encryptRecord(
+  key: EpochKey,
+  ref: RecordRef,
+  fields: RecordFields,
+): EncryptedRecord {
   if (ref.dbId !== key.dbId) throw new Error("record belongs to a different database");
   const nonce = randomBytes(NONCE_LENGTH);
   const cipher = xchacha20poly1305(epochSubkeys(key).record, nonce, recordAad(ref, key.epoch));
-  return { ...ref, epoch: key.epoch, nonce, ciphertext: cipher.encrypt(utf8(canonicalFields(fields))) };
+  return {
+    ...ref,
+    epoch: key.epoch,
+    nonce,
+    ciphertext: cipher.encrypt(utf8(canonicalFields(fields))),
+  };
 }
 
 export function decryptRecord(key: EpochKey, record: EncryptedRecord): RecordFields {
   if (record.dbId !== key.dbId || record.epoch !== key.epoch) {
     throw new Error("wrong epoch key for record");
   }
-  const cipher = xchacha20poly1305(epochSubkeys(key).record, record.nonce, recordAad(record, record.epoch));
+  const cipher = xchacha20poly1305(
+    epochSubkeys(key).record,
+    record.nonce,
+    recordAad(record, record.epoch),
+  );
   const parsed: unknown = JSON.parse(fromUtf8(cipher.decrypt(record.ciphertext)));
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("record plaintext is not an object");

@@ -157,13 +157,13 @@ function QueryView({ session }: { session: DatabaseSession }) {
               />
               <SettingRow
                 label="Checked against"
-                value={`Version ${count(result.report.version)} · ${result.report.source === "chain" ? "on-chain commitment" : "service head (local devnet)"}`}
+                value={`Version ${count(result.report.version)} · Diana commitment`}
               />
               <SettingRow
                 label="State root"
                 value={<Hash value={result.report.stateRoot} copy />}
               />
-              <SettingRow label="Search tokens sent" value={count(result.report.tokens)} />
+              <SettingRow label="Search tokens checked" value={count(result.report.tokens)} />
               <SettingRow
                 label="Posting lists proven complete"
                 value={count(result.report.listsProven)}
@@ -199,7 +199,7 @@ function QueryView({ session }: { session: DatabaseSession }) {
             {result.rows.length === 0 ? (
               <EmptyState
                 title="No records match"
-                description="The service proved that no committed record matches, so this is not an omission."
+                description="The posting-list proofs show that no record matches this query at the selected commitment."
               />
             ) : (
               <DataTable<DecryptedRow>
@@ -239,21 +239,14 @@ function QueryView({ session }: { session: DatabaseSession }) {
         </>
       )}
 
-      <Disclosure summary="What the service learns from a query">
+      <Disclosure summary="What a query exposes">
         <ul className="plain-list">
+          <li>Search terms, tokens, and decrypted results stay in this browser.</li>
           <li>
-            It sees one opaque 32-byte token per searched word and key epoch, not the word itself.
+            Diana publishes opaque index tags and posting-list sizes. Repeated tags within an epoch
+            can be linked.
           </li>
-          <li>
-            Repeating a search sends the same tokens, so the service can tell two searches are
-            equal.
-          </li>
-          <li>It learns which encrypted records match (access pattern) and how many.</li>
-          <li>It does not learn field values, collection names, or which field was searched.</li>
-          <li>
-            After a key rotation, new records get new tokens; older records keep their older tokens
-            until edited.
-          </li>
+          <li>Exported proof bundles reveal the query tokens and the record IDs they match.</li>
         </ul>
       </Disclosure>
     </div>

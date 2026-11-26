@@ -1,13 +1,10 @@
 import { useEffect, useState } from "react";
 import { Badge, DataTable, ErrorBanner } from "../components";
-import type { DatabaseSession, HistoryCheck } from "@sieve/sdk";
+import { checkHistory, type HistoryCheck } from "@sieve/sdk";
+import { equalBytes, stateRoot } from "@sieve/core";
+import { commitments } from "../runtime.ts";
 import { messageOf, useSieve } from "../state.tsx";
 import { count, dateText, Hash, Section } from "../ui.tsx";
-import { RequireSession, type Navigate } from "./common.tsx";
-
-export function History({ navigate }: { navigate: Navigate }) {
-  return <RequireSession navigate={navigate}>{(s) => <HistoryView session={s} />}</RequireSession>;
-}
 
 function changes(h: HistoryCheck): string {
   const s = h.entry.summary;
@@ -20,21 +17,37 @@ function changes(h: HistoryCheck): string {
   return parts.join(", ");
 }
 
-function HistoryView({ session }: { session: DatabaseSession }) {
-  const { client, config, revision } = useSieve();
+export function History() {
+  const { api, dbId, config, revision } = useSieve();
   const [checks, setChecks] = useState<HistoryCheck[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!dbId) return;
     let live = true;
-    client!.verifyHistory(session.dbId, session.members).then(
-      (c) => live && setChecks(c),
-      (e: unknown) => live && setError(messageOf(e)),
-    );
+    setChecks(null);
+    setError(null);
+    void Promise.all([api.versions(dbId), api.members(dbId), commitments.head(dbId)])
+      .then(([versions, members, head]) => {
+        const current = versions[0]?.state;
+        if (
+          !head ||
+          !current ||
+          head.version !== current.version ||
+          !equalBytes(head.stateRoot, stateRoot(current))
+        ) {
+          throw new Error("Version history differs from the current Diana commitment.");
+        }
+        if (live) setChecks(checkHistory(versions, members, commitments.registry));
+      })
+      .catch((error: unknown) => {
+        if (live) setError(messageOf(error));
+      });
     return () => {
       live = false;
     };
-  }, [client, session, revision]);
+  }, [api, dbId, revision]);
+  if (!dbId) return <p className="muted">Choose a database to inspect its signed history.</p>;
 
   const bad = checks?.filter((c) => c.problems.length > 0).length ?? 0;
   return (

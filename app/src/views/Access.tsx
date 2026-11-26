@@ -1,3 +1,6 @@
+import { isAddress } from "viem";
+import { hasRegisteredKey } from "@sieve/sdk";
+import { deployment, rpc } from "../runtime.ts";
 import { useState } from "react";
 import {
   Badge,
@@ -28,11 +31,11 @@ const roleLabel: Record<Role, string> = { owner: "Owner", writer: "Writer", read
 const roleOptions: { value: Role; label: string }[] = [
   { value: "reader", label: "Reader: search and read" },
   { value: "writer", label: "Writer: also add and edit records" },
-  { value: "owner", label: "Owner: also manage access" },
 ];
 
 function AccessView({ session, navigate }: { session: DatabaseSession; navigate: Navigate }) {
   const { touch } = useSieve();
+  const [recipientAddress, setRecipientAddress] = useState("");
   const [cardText, setCardText] = useState("");
   const [role, setRole] = useState<Role>("reader");
   const [revoking, setRevoking] = useState<Member | null>(null);
@@ -128,12 +131,25 @@ function AccessView({ session, navigate }: { session: DatabaseSession; navigate:
               void action.run(
                 async () => {
                   const card = cardFromText(cardText);
+                  if (!isAddress(recipientAddress))
+                    throw new Error("Enter the recipient's EVM address.");
+                  if (
+                    !(await hasRegisteredKey(
+                      rpc,
+                      deployment.registry,
+                      recipientAddress,
+                      card.signPublicKey,
+                    ))
+                  ) {
+                    throw new Error("The card does not match a possession-proven key on Diana.");
+                  }
                   await session.grant(card, role);
                   return card.label;
                 },
                 (label) => {
                   touch();
                   setCardText("");
+                  setRecipientAddress("");
                   return `Granted ${label} access. Their keys are sealed with ML-KEM-1024.`;
                 },
               );
@@ -146,6 +162,14 @@ function AccessView({ session, navigate }: { session: DatabaseSession; navigate:
               onChange={setCardText}
               rows={4}
             />
+            <label className="field">
+              <span>Recipient EVM address</span>
+              <input
+                required
+                value={recipientAddress}
+                onChange={(e) => setRecipientAddress(e.target.value)}
+              />
+            </label>
             <Select label="Role" value={role} options={roleOptions} onChange={setRole} />
             <div className="actions">
               <Button type="submit" disabled={action.busy || !cardText.trim()}>

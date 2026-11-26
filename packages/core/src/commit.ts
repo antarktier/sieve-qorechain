@@ -55,7 +55,11 @@ export interface CommitFields {
   prevStateRoot: Uint8Array;
 }
 
-export function commitMessage(fields: CommitFields, registry: string, chainId = EVM_CHAIN_ID): Uint8Array {
+export function commitMessage(
+  fields: CommitFields,
+  registry: string,
+  chainId = EVM_CHAIN_ID,
+): Uint8Array {
   return concat(
     tag32("SIEVE_COMMIT_V1"),
     dbKeyOf(fields.dbId),
@@ -85,7 +89,8 @@ export function writerMessage(
 }
 
 /** Bytes the ML-DSA-87 key actually signs (QoreSign off-chain message domain). */
-export const pqSignBytes = (data: Uint8Array): Uint8Array => messagePqSignBytes(NATIVE_CHAIN_ID, data);
+export const pqSignBytes = (data: Uint8Array): Uint8Array =>
+  messagePqSignBytes(NATIVE_CHAIN_ID, data);
 
 export function signPq(secretKey: Uint8Array, data: Uint8Array): Uint8Array {
   return pqSign(secretKey, pqSignBytes(data), { hedged: true });

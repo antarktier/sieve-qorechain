@@ -120,7 +120,10 @@ export function decodeMember(value: unknown): Member {
     x25519PublicKey: bytes(o.x25519PublicKey, "member.x25519PublicKey", 32),
     binding: bytes(o.binding, "member.binding"),
     addedVersion: int(o.addedVersion, "member.addedVersion"),
-    revokedVersion: o.revokedVersion === null || o.revokedVersion === undefined ? null : int(o.revokedVersion, "member.revokedVersion"),
+    revokedVersion:
+      o.revokedVersion === null || o.revokedVersion === undefined
+        ? null
+        : int(o.revokedVersion, "member.revokedVersion"),
   };
 }
 
@@ -185,8 +188,15 @@ export interface SieveApi {
   create(update: SignedUpdate): Promise<Commit>;
   versions(dbId: string): Promise<VersionEntry[]>;
   manifest(dbId: string, version?: number): Promise<{ state: DatabaseState; manifest: Manifest }>;
-  records(dbId: string, collection: string): Promise<{ state: DatabaseState; records: RecordWithProof[] }>;
-  query(dbId: string, collection: string, tokens: Uint8Array[]): Promise<{ state: DatabaseState; answer: QueryAnswer }>;
+  records(
+    dbId: string,
+    collection: string,
+  ): Promise<{ state: DatabaseState; records: RecordWithProof[] }>;
+  query(
+    dbId: string,
+    collection: string,
+    tokens: Uint8Array[],
+  ): Promise<{ state: DatabaseState; answer: QueryAnswer }>;
   update(dbId: string, update: SignedUpdate): Promise<Commit>;
   members(dbId: string): Promise<Member[]>;
   keys(dbId: string, memberId: string): Promise<KeyEnvelope[]>;
@@ -197,7 +207,10 @@ export interface SieveApi {
 
 export type Fetcher = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
-export function httpApi(baseUrl: string, fetcher: Fetcher = (input, init) => fetch(input, init)): SieveApi {
+export function httpApi(
+  baseUrl: string,
+  fetcher: Fetcher = (input, init) => fetch(input, init),
+): SieveApi {
   const base = baseUrl.replace(/\/$/, "");
   async function call(path: string, init?: RequestInit): Promise<unknown> {
     let res: Response;
@@ -214,7 +227,10 @@ export function httpApi(baseUrl: string, fetcher: Fetcher = (input, init) => fet
     try {
       body = text ? JSON.parse(text) : null;
     } catch {
-      throw new ApiError(`The service sent a response that is not JSON (HTTP ${res.status}).`, res.status);
+      throw new ApiError(
+        `The service sent a response that is not JSON (HTTP ${res.status}).`,
+        res.status,
+      );
     }
     if (!res.ok) {
       const message =
@@ -225,15 +241,18 @@ export function httpApi(baseUrl: string, fetcher: Fetcher = (input, init) => fet
     }
     return body;
   }
-  const post = (path: string, data: unknown) => call(path, { method: "POST", body: JSON.stringify(data) });
+  const post = (path: string, data: unknown) =>
+    call(path, { method: "POST", body: JSON.stringify(data) });
   const db = (dbId: string) => `/v1/databases/${encodeURIComponent(dbId)}`;
 
   return {
     baseUrl: base,
     async config() {
       const o = obj(await call("/v1/config"), "config");
-      const registry = o.registry === null || o.registry === undefined ? null : str(o.registry, "config.registry");
-      if (registry !== null && !/^0x[0-9a-fA-F]{40}$/.test(registry)) throw new WireError("config.registry must be an address");
+      const registry =
+        o.registry === null || o.registry === undefined ? null : str(o.registry, "config.registry");
+      if (registry !== null && !/^0x[0-9a-fA-F]{40}$/.test(registry))
+        throw new WireError("config.registry must be an address");
       return {
         chainId: str(o.chainId, "config.chainId"),
         evmChainId: int(o.evmChainId, "config.evmChainId"),
@@ -256,15 +275,27 @@ export function httpApi(baseUrl: string, fetcher: Fetcher = (input, init) => fet
       return arr(await call(`${db(dbId)}/versions`), "versions").map(decodeVersion);
     },
     async manifest(dbId, version) {
-      const o = obj(await call(`${db(dbId)}/manifest${version === undefined ? "" : `?version=${version}`}`), "manifest response");
+      const o = obj(
+        await call(`${db(dbId)}/manifest${version === undefined ? "" : `?version=${version}`}`),
+        "manifest response",
+      );
       return { state: decodeState(o.state), manifest: decodeManifest(o.manifest) };
     },
     async records(dbId, collection) {
-      const o = obj(await call(`${db(dbId)}/records?collection=${encodeURIComponent(collection)}`), "records response");
-      return { state: decodeState(o.state), records: arr(o.records, "records").map(decodeRecordWithProof) };
+      const o = obj(
+        await call(`${db(dbId)}/records?collection=${encodeURIComponent(collection)}`),
+        "records response",
+      );
+      return {
+        state: decodeState(o.state),
+        records: arr(o.records, "records").map(decodeRecordWithProof),
+      };
     },
     async query(dbId, collection, tokens) {
-      const o = obj(await post(`${db(dbId)}/query`, { collection, tokens: tokens.map(hex) }), "query response");
+      const o = obj(
+        await post(`${db(dbId)}/query`, { collection, tokens: tokens.map(hex) }),
+        "query response",
+      );
       return { state: decodeState(o.state), answer: decodeQueryAnswer(o.answer) };
     },
     async update(dbId, update) {
@@ -274,14 +305,16 @@ export function httpApi(baseUrl: string, fetcher: Fetcher = (input, init) => fet
       return arr(await call(`${db(dbId)}/members`), "members").map(decodeMember);
     },
     async keys(dbId, memberId) {
-      return arr(await call(`${db(dbId)}/keys?member=${encodeURIComponent(memberId)}`), "keys").map((k) => {
-        const o = obj(k, "key envelope");
-        return {
-          memberId: str(o.memberId, "envelope.memberId"),
-          epoch: int(o.epoch, "envelope.epoch"),
-          envelope: bytes(o.envelope, "envelope.envelope"),
-        };
-      });
+      return arr(await call(`${db(dbId)}/keys?member=${encodeURIComponent(memberId)}`), "keys").map(
+        (k) => {
+          const o = obj(k, "key envelope");
+          return {
+            memberId: str(o.memberId, "envelope.memberId"),
+            epoch: int(o.epoch, "envelope.epoch"),
+            envelope: bytes(o.envelope, "envelope.envelope"),
+          };
+        },
+      );
     },
     async stats(dbId) {
       const o = obj(await call(`${db(dbId)}/stats`), "stats");
@@ -297,7 +330,10 @@ export function httpApi(baseUrl: string, fetcher: Fetcher = (input, init) => fet
       const body = await call(`${db(dbId)}/commitment`);
       if (body === null) return null;
       const o = obj(body, "commitment");
-      return { version: int(o.version, "commitment.version"), stateRoot: bytes(o.stateRoot, "commitment.stateRoot", 32) };
+      return {
+        version: int(o.version, "commitment.version"),
+        stateRoot: bytes(o.stateRoot, "commitment.stateRoot", 32),
+      };
     },
   };
 }

@@ -76,7 +76,11 @@ function postingPad(token: Uint8Array, position: number, nonce: Uint8Array): Uin
   const pad = new Uint8Array(RECORD_ID_MAX + 1);
   let filled = 0;
   for (let block = 0; filled < pad.length; block += 1) {
-    const chunk = hmac(sha256, token, concat(utf8(`${PROTOCOL}/pad`), u32(position), nonce, u32(block)));
+    const chunk = hmac(
+      sha256,
+      token,
+      concat(utf8(`${PROTOCOL}/pad`), u32(position), nonce, u32(block)),
+    );
     pad.set(chunk.subarray(0, Math.min(chunk.length, pad.length - filled)), filled);
     filled += chunk.length;
   }
@@ -97,7 +101,13 @@ export function encodePosting(token: Uint8Array, position: number, recordId: str
   plain.set(id, 1);
   const nonce = crypto.getRandomValues(new Uint8Array(24));
   const pad = postingPad(token, position, nonce);
-  return { label: postingLabel(token, position), value: concat(nonce, plain.map((byte, i) => byte ^ pad[i]!)) };
+  return {
+    label: postingLabel(token, position),
+    value: concat(
+      nonce,
+      plain.map((byte, i) => byte ^ pad[i]!),
+    ),
+  };
 }
 
 export function decodePosting(token: Uint8Array, position: number, entry: PostingEntry): string {

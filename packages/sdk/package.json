@@ -1,21 +1,21 @@
 {
   "name": "@sieve/sdk",
   "version": "0.1.0",
-  "type": "module",
-  "license": "Apache-2.0",
   "description": "Client cryptography, encrypted Diana storage and verifiable queries",
-  "exports": {
-    ".": "./src/index.ts"
-  },
+  "license": "Apache-2.0",
   "bin": {
     "sieve": "./src/cli.ts"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
     "@qorechain/pqc": "0.2.3",
     "@qorechain/qoreseal": "0.1.0",
+    "@qorechain/qoresign": "0.2.0",
     "@sieve/core": "workspace:*",
-    "viem": "^2.58.6",
-    "@qorechain/qoresign": "0.2.0"
+    "viem": "^2.58.6"
   }
 }

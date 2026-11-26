@@ -295,7 +295,7 @@ function RecordEditor({
         ) : (
           <TextField
             label="Record ID"
-            hint="1 to 64 bytes. Visible to the service; do not put secrets here."
+            hint="1 to 64 bytes. The ID is public on Diana. Use an opaque ID for sensitive records."
             value={recordId}
             onChange={(e) => setRecordId(e.target.value)}
             required
