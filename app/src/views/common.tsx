@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Button, EmptyState, ErrorBanner } from "../components";
-import type { DatabaseSession } from "../sdk/client.ts";
+import type { DatabaseSession } from "@sieve/sdk";
 import { useSieve } from "../state.tsx";
 
 export type Navigate = (path: RouteId) => void;

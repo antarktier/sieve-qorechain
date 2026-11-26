@@ -6,8 +6,8 @@ import {
   verifyBundle,
   type BundleCheck,
   type DatabaseSession,
-} from "../sdk/client.ts";
-import { parseRecordLeaf } from "../sdk/manifest.ts";
+} from "@sieve/sdk";
+import { parseRecordLeaf } from "@sieve/sdk";
 import { messageOf, useSieve } from "../state.tsx";
 import { count, Hash, Section, StatusLine, TextArea, useAction } from "../ui.tsx";
 import { RequireSession, type Navigate } from "./common.tsx";

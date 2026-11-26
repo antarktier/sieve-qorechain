@@ -146,7 +146,7 @@ export interface QueryAnswer {
 }
 
 /** Server side: answers a query for search tokens. Learns the tokens' posting lists. */
-export function answerQuery(snapshot: Snapshot, tokens: Uint8Array[]): QueryAnswer {
+export function answerQuery(snapshot: Snapshot, tokens: Uint8Array[], collection?: string): QueryAnswer {
   const index = sortedIndex(snapshot);
   const leaves = index.map((entry) => leafBytes(indexLeafData(entry)));
   const recordList = sortedRecords(snapshot);
@@ -168,7 +168,7 @@ export function answerQuery(snapshot: Snapshot, tokens: Uint8Array[]): QueryAnsw
       hit.entries.forEach((entry, position) => {
         const id = decodePosting(token, position, entry);
         for (const [key, i] of recordPos) {
-          if (key.endsWith(`\u0000${id}`) && !wanted.has(i)) {
+          if ((collection === undefined ? key.endsWith(`\u0000${id}`) : key === recordKey(collection, id)) && !wanted.has(i)) {
             wanted.set(i, { record: recordList[i]!, proof: inclusionProof(recordLeaves, i) });
           }
         }

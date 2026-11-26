@@ -12,7 +12,13 @@
     "test": "vp test run",
     "check": "vp check",
     "lint": "vp lint",
-    "fmt": "vp fmt"
+    "fmt": "vp fmt",
+    "build": "bun --filter @sieve/app build",
+    "dev": "bun --filter @sieve/app dev",
+    "test:e2e": "bun --filter @sieve/app test:e2e",
+    "test:contracts": "forge test",
+    "diana": "bun scripts/diana.ts",
+    "snapshot": "bun scripts/snapshot.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.3.0",
@@ -20,5 +26,13 @@
     "typescript": "^5.9.3",
     "vite-plus": "1.8.0"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.4.4",
+  "dependencies": {
+    "@qorechain/qoresign": "0.2.0",
+    "@qorechain/sdk": "0.14.0",
+    "@noble/hashes": "2.4.0",
+    "@sieve/core": "workspace:*",
+    "@sieve/sdk": "workspace:*",
+    "viem": "^2.58.6"
+  }
 }

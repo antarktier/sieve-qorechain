@@ -7,14 +7,14 @@ import {
   PercentileBandChart,
   type PercentilePoint,
 } from "../components";
-import type { StorageStats } from "../sdk/api.ts";
+import type { StorageStats } from "@sieve/sdk";
 import {
   percentile,
   summarize,
   type PerfOp,
   type PerfSample,
   type PerfSummary,
-} from "../sdk/perf.ts";
+} from "@sieve/sdk";
 import { messageOf, useSieve } from "../state.tsx";
 import { bytesText, count, msText, Section } from "../ui.tsx";
 import type { Navigate } from "./common.tsx";

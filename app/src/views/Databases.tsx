@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Badge, Button, DataTable, EmptyState, ErrorBanner } from "../components";
-import type { DatabaseSummary } from "../sdk/api.ts";
+import type { DatabaseSummary } from "@sieve/sdk";
 import { useSieve } from "../state.tsx";
 import { count, dateText, Section, StatusLine, TextField, useAction } from "../ui.tsx";
 import type { Navigate } from "./common.tsx";

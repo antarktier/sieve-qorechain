@@ -9,7 +9,7 @@ import {
   newIdentity,
   recipientCardOf,
   type Identity,
-} from "../sdk/identity.ts";
+} from "@sieve/sdk";
 import { useSieve } from "../state.tsx";
 import { API_BASE } from "../state.tsx";
 import { CopyButton, download, Hash, Section, StatusLine, TextField, useAction } from "../ui.tsx";

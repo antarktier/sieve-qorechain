@@ -3,14 +3,19 @@
   "version": "0.1.0",
   "type": "module",
   "license": "Apache-2.0",
-  "description": "Sieve developer SDK: client cryptographic engine, verified queries, key distribution and the HTTP API client.",
-  "exports": { ".": "./src/index.ts" },
-  "bin": { "sieve": "./src/cli.ts" },
+  "description": "Client cryptography, encrypted Diana storage and verifiable queries",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "bin": {
+    "sieve": "./src/cli.ts"
+  },
   "dependencies": {
     "@noble/hashes": "2.4.0",
     "@qorechain/pqc": "0.2.3",
     "@qorechain/qoreseal": "0.1.0",
     "@sieve/core": "workspace:*",
-    "viem": "^2.58.6"
+    "viem": "^2.58.6",
+    "@qorechain/qoresign": "0.2.0"
   }
 }

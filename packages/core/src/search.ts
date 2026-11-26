@@ -72,11 +72,11 @@ export const tokenTag = (token: Uint8Array): Uint8Array =>
 export const postingLabel = (token: Uint8Array, position: number): Uint8Array =>
   hmac(sha256, token, concat(utf8(`${PROTOCOL}/label`), u32(position)));
 
-function postingPad(token: Uint8Array, position: number): Uint8Array {
+function postingPad(token: Uint8Array, position: number, nonce: Uint8Array): Uint8Array {
   const pad = new Uint8Array(RECORD_ID_MAX + 1);
   let filled = 0;
   for (let block = 0; filled < pad.length; block += 1) {
-    const chunk = hmac(sha256, token, concat(utf8(`${PROTOCOL}/pad`), u32(position), u32(block)));
+    const chunk = hmac(sha256, token, concat(utf8(`${PROTOCOL}/pad`), u32(position), nonce, u32(block)));
     pad.set(chunk.subarray(0, Math.min(chunk.length, pad.length - filled)), filled);
     filled += chunk.length;
   }
@@ -95,18 +95,20 @@ export function encodePosting(token: Uint8Array, position: number, recordId: str
   const plain = new Uint8Array(RECORD_ID_MAX + 1);
   plain[0] = id.length;
   plain.set(id, 1);
-  const pad = postingPad(token, position);
-  return { label: postingLabel(token, position), value: plain.map((byte, i) => byte ^ pad[i]!) };
+  const nonce = crypto.getRandomValues(new Uint8Array(24));
+  const pad = postingPad(token, position, nonce);
+  return { label: postingLabel(token, position), value: concat(nonce, plain.map((byte, i) => byte ^ pad[i]!)) };
 }
 
 export function decodePosting(token: Uint8Array, position: number, entry: PostingEntry): string {
   if (!equalBytes(entry.label, postingLabel(token, position))) {
     throw new Error(`posting ${position} label does not match token`);
   }
-  const pad = postingPad(token, position);
-  const plain = entry.value.map((byte, i) => byte ^ pad[i]!);
+  const nonce = entry.value.subarray(0, 24);
+  const pad = postingPad(token, position, nonce);
+  const plain = entry.value.subarray(24).map((byte, i) => byte ^ pad[i]!);
   const length = plain[0]!;
-  if (entry.value.length !== RECORD_ID_MAX + 1 || length === 0 || length > RECORD_ID_MAX) {
+  if (plain.length !== RECORD_ID_MAX + 1 || length === 0 || length > RECORD_ID_MAX) {
     throw new Error(`posting ${position} is malformed`);
   }
   return fromUtf8(plain.subarray(1, 1 + length));

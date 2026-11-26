@@ -1,0 +1,37 @@
+{
+  "dbId": "estuary-survey",
+  "registry": "0x3f9688fb126af9408dc63deb055a0eb136c42022",
+  "proofVersion": 4,
+  "versions": [
+    {
+      "version": 6,
+      "txHash": "0x3315333e0a6675b78c03843b6b44e8406ec8abc686ada2bd6776d4b443d8ce4e",
+      "stateRoot": "840fed664e420d1d021eebe60843235b8b75b1644d4d8ef40adb875e5ee67a2b"
+    },
+    {
+      "version": 5,
+      "txHash": "0x01f2c23a20c1d4714a2795f2b62998aca7644e5ec02d5e6b7c82aff20fb537e3",
+      "stateRoot": "6fd04f323af7027938b4b26ab40c10fadb2e07c9b0ebdcb45515531c5d29e523"
+    },
+    {
+      "version": 4,
+      "txHash": "0x8e378186580c5762a6b22bc59c3ae8d87355acf5cb92478eec696604273e5ed0",
+      "stateRoot": "b94e649ee73f39ebb0fbda3c1dff5533c3127fca07eed4de88ccf51e1c982e7e"
+    },
+    {
+      "version": 3,
+      "txHash": "0xff6293b884451d4b3b88b8f6a90ad23e4c504a31da0a9bfaefd4eaa7e9cc1065",
+      "stateRoot": "bf4bca4a1aa7adf4e2984926b366a66ddb5e090c5542697588a0e02370ba09d2"
+    },
+    {
+      "version": 2,
+      "txHash": "0x749e93e85f64608dc2311a1288c41eca67d32d3e45377ce23ff3da3809c22beb",
+      "stateRoot": "48f4ce93826e5f09f20023bf700d567a2869e09553a6e934ac048d56f2f93dca"
+    },
+    {
+      "version": 1,
+      "txHash": "0xa8c806364d2bb80981e2fde963ae438bf405400d7dcfdd0dc93507ce9d77e877",
+      "stateRoot": "4101e1b3dc9b9b2f284229bf247303637d1b0a9d7fd4e4255cbb1705c1679aec"
+    }
+  ]
+}

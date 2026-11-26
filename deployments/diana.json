@@ -1,0 +1,6 @@
+{
+  "registry": "0x3f9688fb126af9408dc63deb055a0eb136c42022",
+  "fromBlock": "10758942",
+  "deployTx": "0x5a411f63be909cbaa5ab7a83258922705528c860d21fd85e81c15e649b74645b",
+  "evmRpc": "https://evm-testnet.qore.host"
+}

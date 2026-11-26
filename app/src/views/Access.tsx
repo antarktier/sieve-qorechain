@@ -9,9 +9,9 @@ import {
   Select,
   SettingRow,
 } from "../components";
-import type { Member, Role } from "../sdk/acl.ts";
-import type { DatabaseSession } from "../sdk/client.ts";
-import { cardFromText } from "../sdk/identity.ts";
+import type { Member, Role } from "@sieve/sdk";
+import type { DatabaseSession } from "@sieve/sdk";
+import { cardFromText } from "@sieve/sdk";
 import { useSieve } from "../state.tsx";
 import { count, Hash, Section, StatusLine, TextArea, useAction } from "../ui.tsx";
 import { RequireSession, type Navigate } from "./common.tsx";

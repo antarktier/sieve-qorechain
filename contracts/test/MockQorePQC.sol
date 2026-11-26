@@ -14,11 +14,17 @@ contract MockQorePQC {
 
     mapping(address => Status) internal statuses;
 
-    function setStatus(address account, bool registered, uint8 algorithmId, bytes calldata pubkey, bool proven) external {
+    function setStatus(address account, bool registered, uint8 algorithmId, bytes calldata pubkey, bool proven)
+        external
+    {
         statuses[account] = Status(registered, algorithmId, pubkey, proven);
     }
 
-    function pqcVerify(bytes calldata pubkey, bytes calldata signature, bytes calldata message) external pure returns (bool) {
+    function pqcVerify(bytes calldata pubkey, bytes calldata signature, bytes calldata message)
+        external
+        pure
+        returns (bool)
+    {
         if (signature.length != 4627) return false;
         return bytes32(signature[0:32]) == keccak256(abi.encodePacked(keccak256(pubkey), message));
     }

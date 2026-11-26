@@ -12,7 +12,7 @@ import {
   Select,
   SettingRow,
 } from "../components";
-import type { DatabaseSession, DecryptedRow, QueryResult } from "../sdk/client.ts";
+import type { DatabaseSession, DecryptedRow, QueryResult } from "@sieve/sdk";
 import { count, download, Hash, msText, Section, StatusLine, useAction } from "../ui.tsx";
 import { RequireSession, type Navigate } from "./common.tsx";
 import { displayValue, useCollection } from "./Records.tsx";

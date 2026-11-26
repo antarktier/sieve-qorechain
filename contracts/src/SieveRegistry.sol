@@ -36,6 +36,27 @@ contract SieveRegistry {
     );
     event WriterSet(bytes32 indexed dbKey, bytes32 indexed keyHash, bool allowed);
 
+    event Published(bytes32 indexed dbKey, uint64 indexed version, bytes payload);
+
+    struct Publication {
+        bytes32 dbKey;
+        uint64 version;
+        bytes32 stateRoot;
+        bytes32 prevRoot;
+        address signerAccount;
+        bytes pubkey;
+        bytes signature;
+        bytes payload;
+        bytes payloadSignature;
+    }
+
+    struct WriterGrant {
+        bytes32 keyHash;
+        bool allowed;
+        bytes signature;
+    }
+
+    error UnregisteredSigner();
     error BadLength();
     error BadSignature();
     error NotWriter(bytes32 keyHash);
@@ -76,16 +97,36 @@ contract SieveRegistry {
         return abi.encode(WRITER_TAG, dbKey, keyHash, allowed, nonce, address(this), block.chainid);
     }
 
+    /// @notice Commits the root and publishes its encrypted update atomically.
+    function publish(Publication calldata p, WriterGrant[] calldata grants) external {
+        if (p.payload.length == 0 || p.payload.length > 256_000) revert BadLength();
+        if (!isRegisteredTo(p.signerAccount, p.pubkey)) revert UnregisteredSigner();
+        bytes memory message = commitMessage(p.dbKey, p.version, p.stateRoot, p.prevRoot);
+        if (!_pqVerify(
+                p.pubkey,
+                p.payloadSignature,
+                abi.encodePacked(message, keccak256(p.payload), keccak256(abi.encode(grants)))
+            )) {
+            revert BadSignature();
+        }
+        _commit(p.dbKey, p.version, p.stateRoot, p.prevRoot, p.pubkey, p.signature);
+        for (uint256 i; i < grants.length; i++) {
+            WriterGrant calldata grant = grants[i];
+            _setWriter(p.dbKey, grant.keyHash, grant.allowed, p.pubkey, grant.signature);
+        }
+        emit Published(p.dbKey, p.version, p.payload);
+    }
+
     /// @notice Appends a signed state root. Version 1 creates the database; its signing key
     ///         becomes the owner key and first writer.
-    function commit(
+    function _commit(
         bytes32 dbKey,
         uint64 version,
         bytes32 stateRoot,
         bytes32 prevRoot,
         bytes calldata pubkey,
         bytes calldata signature
-    ) external {
+    ) internal {
         if (pubkey.length != ML_DSA_87_PUBKEY_LENGTH) revert BadLength();
         bytes32 keyHash = keccak256(pubkey);
         Info storage i = _info[dbKey];
@@ -113,12 +154,18 @@ contract SieveRegistry {
     }
 
     /// @notice Owner-signed writer authorisation (relayable). The nonce prevents replay.
-    function setWriter(bytes32 dbKey, bytes32 keyHash, bool allowed, bytes calldata ownerPubkey, bytes calldata signature)
-        external
-    {
+    function _setWriter(
+        bytes32 dbKey,
+        bytes32 keyHash,
+        bool allowed,
+        bytes calldata ownerPubkey,
+        bytes calldata signature
+    ) internal {
         Info storage i = _info[dbKey];
         if (i.version == 0) revert UnknownDatabase();
-        if (ownerPubkey.length != ML_DSA_87_PUBKEY_LENGTH || keccak256(ownerPubkey) != i.ownerKey) revert BadSignature();
+        if (ownerPubkey.length != ML_DSA_87_PUBKEY_LENGTH || keccak256(ownerPubkey) != i.ownerKey) {
+            revert BadSignature();
+        }
         if (keyHash == i.ownerKey && !allowed) revert OwnerIsPermanent();
         uint64 nonce = i.writerNonce;
         if (!_pqVerify(ownerPubkey, signature, writerMessage(dbKey, keyHash, allowed, nonce))) revert BadSignature();
@@ -130,7 +177,7 @@ contract SieveRegistry {
     /// @notice True when `account` has registered exactly this ML-DSA-87 key on QoreChain
     ///         (MsgRegisterPQCKeyV2 with proof of possession). Lets clients link a member key
     ///         to a QoreChain account.
-    function isRegisteredTo(address account, bytes calldata pubkey) external view returns (bool) {
+    function isRegisteredTo(address account, bytes calldata pubkey) public view returns (bool) {
         (bool ok, bytes memory result) = PQC_KEY_STATUS.staticcall(abi.encodeCall(IQorePQC.pqcKeyStatus, (account)));
         if (!ok || result.length < 160) revert PrecompileUnavailable(PQC_KEY_STATUS);
         (bool registered, uint8 algorithmId, bytes memory native, bool proven) =

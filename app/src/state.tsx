@@ -7,11 +7,11 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { httpApi, type DatabaseSummary, type ServiceConfig, type SieveApi } from "./sdk/api.ts";
-import { SieveClient, type DatabaseSession } from "./sdk/client.ts";
-import { localIdentityStore, type Identity, type IdentityStore } from "./sdk/identity.ts";
-import { localPerfLog, type PerfLog } from "./sdk/perf.ts";
-import { commitmentSourceFor } from "./sdk/registry.ts";
+import { httpApi, type DatabaseSummary, type ServiceConfig, type SieveApi } from "@sieve/sdk";
+import { SieveClient, type DatabaseSession } from "@sieve/sdk";
+import { localIdentityStore, type Identity, type IdentityStore } from "@sieve/sdk";
+import { localPerfLog, type PerfLog } from "@sieve/sdk";
+import { commitmentSourceFor } from "@sieve/sdk";
 
 export const API_BASE: string =
   import.meta.env.VITE_SIEVE_API ?? "https://sieve-api.antarktier.com";

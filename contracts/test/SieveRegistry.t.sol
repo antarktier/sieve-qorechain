@@ -11,10 +11,22 @@ interface Vm {
     function expectRevert(bytes4 selector) external;
 }
 
+contract RegistryHarness is SieveRegistry {
+    function commit(bytes32 dbKey, uint64 version, bytes32 root, bytes32 prev, bytes calldata key, bytes calldata sig)
+        external
+    {
+        _commit(dbKey, version, root, prev, key, sig);
+    }
+
+    function setWriter(bytes32 dbKey, bytes32 hash, bool allowed, bytes calldata key, bytes calldata sig) external {
+        _setWriter(dbKey, hash, allowed, key, sig);
+    }
+}
+
 contract SieveRegistryTest {
     Vm internal constant vm = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
     bytes internal constant PREFIX = "qorechain-msg-v1|qorechain-diana|";
-    SieveRegistry internal registry;
+    RegistryHarness internal registry;
     bytes32 internal constant DB = keccak256("db");
     bytes internal ownerKey;
     bytes internal writerKey;
@@ -23,7 +35,7 @@ contract SieveRegistryTest {
         bytes memory code = address(new MockQorePQC()).code;
         vm.etch(PQC_VERIFY, code);
         vm.etch(PQC_KEY_STATUS, code);
-        registry = new SieveRegistry();
+        registry = new RegistryHarness();
         ownerKey = _key(1);
         writerKey = _key(2);
     }
@@ -47,7 +59,39 @@ contract SieveRegistryTest {
     function _authorise(bytes memory key, bool allowed) internal {
         uint64 nonce = registry.info(DB).writerNonce;
         bytes32 keyHash = keccak256(key);
-        registry.setWriter(DB, keyHash, allowed, ownerKey, _sig(ownerKey, registry.writerMessage(DB, keyHash, allowed, nonce)));
+        registry.setWriter(
+            DB, keyHash, allowed, ownerKey, _sig(ownerKey, registry.writerMessage(DB, keyHash, allowed, nonce))
+        );
+    }
+
+    function testPublicationRequiresRegisteredKeyAndBindsPayload() public {
+        bytes32 root = bytes32(uint256(11));
+        bytes memory payload = bytes("encrypted delta");
+        bytes memory message = registry.commitMessage(DB, 1, root, bytes32(0));
+        SieveRegistry.Publication memory p = SieveRegistry.Publication({
+            dbKey: DB,
+            version: 1,
+            stateRoot: root,
+            prevRoot: bytes32(0),
+            signerAccount: address(this),
+            pubkey: ownerKey,
+            signature: _sig(ownerKey, message),
+            payload: payload,
+            payloadSignature: _sig(
+                ownerKey,
+                abi.encodePacked(message, keccak256(payload), keccak256(abi.encode(new SieveRegistry.WriterGrant[](0))))
+            )
+        });
+        SieveRegistry.WriterGrant[] memory grants = new SieveRegistry.WriterGrant[](0);
+        vm.expectRevert(SieveRegistry.UnregisteredSigner.selector);
+        registry.publish(p, grants);
+        MockQorePQC(PQC_KEY_STATUS).setStatus(address(this), true, 1, ownerKey, true);
+        p.payload = bytes("substituted delta");
+        vm.expectRevert(SieveRegistry.BadSignature.selector);
+        registry.publish(p, grants);
+        p.payload = payload;
+        registry.publish(p, grants);
+        require(registry.rootAt(DB, 1) == root, "anchored");
     }
 
     function testGenesisAndChain() public {

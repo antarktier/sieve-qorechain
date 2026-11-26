@@ -10,7 +10,7 @@ import {
   ErrorBanner,
   Select,
 } from "../components";
-import type { DatabaseSession, DecryptedRow } from "../sdk/client.ts";
+import type { DatabaseSession, DecryptedRow } from "@sieve/sdk";
 import { messageOf, useSieve } from "../state.tsx";
 import { bytesText, count, Hash, Section, StatusLine, TextField, useAction } from "../ui.tsx";
 import { RequireSession, type Navigate } from "./common.tsx";

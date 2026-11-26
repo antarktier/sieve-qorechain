@@ -1,4 +1,6 @@
+export * from "./account.ts";
 export * from "./acl.ts";
+export * from "./diana.ts";
 export * from "./api.ts";
 export * from "./client.ts";
 export * from "./identity.ts";

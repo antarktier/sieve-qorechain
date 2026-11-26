@@ -21,10 +21,10 @@ import {
   type DatabaseState,
   type Snapshot,
 } from "@sieve/core";
-import { aclRoot, canAdmin, canWrite, verifyMembers, type Member } from "../src/sdk/acl.ts";
-import { decodeMember, encodeMember, type SignedUpdate, type WireMember } from "../src/sdk/api.ts";
-import { updateMessage } from "../src/sdk/client.ts";
-import { verify } from "../src/sdk/identity.ts";
+import { aclRoot, canAdmin, canWrite, verifyMembers, type Member } from "@sieve/sdk";
+import { decodeMember, encodeMember, type SignedUpdate, type WireMember } from "@sieve/sdk";
+import { updateMessage } from "@sieve/sdk";
+import { verify } from "@sieve/sdk";
 import {
   bytes,
   decodeMutation,
@@ -33,7 +33,7 @@ import {
   encodeQueryAnswer,
   encodeRecordWithProof,
   encodeState,
-} from "../src/sdk/wire.ts";
+} from "@sieve/sdk";
 
 interface Version {
   state: DatabaseState;

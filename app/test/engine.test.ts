@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { describe, expect, test } from "vite-plus/test";
-import { httpApi } from "../src/sdk/api.ts";
-import { SieveClient, verifyBundle } from "../src/sdk/client.ts";
-import { cardFromText, cardToText, newIdentity, recipientCardOf } from "../src/sdk/identity.ts";
-import { serviceRegistry } from "../src/sdk/registry.ts";
+import { httpApi } from "@sieve/sdk";
+import { SieveClient, verifyBundle } from "@sieve/sdk";
+import { cardFromText, cardToText, newIdentity, recipientCardOf } from "@sieve/sdk";
+import { serviceRegistry } from "@sieve/sdk";
 import { createLocalService } from "./local-service.ts";
 
 function setup() {

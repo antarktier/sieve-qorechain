@@ -299,7 +299,7 @@ export function checkHistory(versionsNewestFirst: VersionEntry[], members: Membe
   const oldestFirst = [...versionsNewestFirst].sort((a, b) => a.state.version - b.state.version);
   const byKey = new Map(members.map((m) => [toHex(m.signPublicKey), m]));
   let prev: Uint8Array = GENESIS_PREV_ROOT;
-  let expected = oldestFirst[0]?.state.version ?? 1;
+  let expected = 1;
   const out = oldestFirst.map((entry) => {
     const problems: string[] = [];
     const root = stateRoot(entry.state);
@@ -641,7 +641,6 @@ export interface BundleCheck {
 export async function verifyBundle(
   text: string,
   commitments: CommitmentSource,
-  history?: VersionEntry[],
 ): Promise<BundleCheck> {
   let raw: Record<string, unknown>;
   try {
@@ -662,7 +661,7 @@ export async function verifyBundle(
   const head = await commitments.head(state.dbId);
   let committed: BundleCheck["committed"] = "unknown";
   if (head && head.version === state.version && equalBytes(head.stateRoot, root)) committed = "matches-head";
-  else if (history?.some((h) => h.state.version === state.version && equalBytes(stateRoot(h.state), root))) {
+  else if (head && head.version > state.version && commitments.rootAt && equalBytes(await commitments.rootAt(state.dbId, state.version), root)) {
     committed = "matches-signed-history";
   }
   return {

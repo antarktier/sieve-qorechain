@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Badge, DataTable, ErrorBanner } from "../components";
-import type { DatabaseSession, HistoryCheck } from "../sdk/client.ts";
+import type { DatabaseSession, HistoryCheck } from "@sieve/sdk";
 import { messageOf, useSieve } from "../state.tsx";
 import { count, dateText, Hash, Section } from "../ui.tsx";
 import { RequireSession, type Navigate } from "./common.tsx";

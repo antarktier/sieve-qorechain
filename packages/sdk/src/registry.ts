@@ -4,7 +4,7 @@
  * straight from the EVM RPC; a service that serves an older or different
  * state than the chain is caught here.
  */
-import { createPublicClient, http, keccak256, toBytes, type Abi } from "viem";
+import { createPublicClient, http, keccak256, toBytes, type Abi, type PublicClient } from "viem";
 import { fromHex, NO_REGISTRY } from "@sieve/core";
 import type { SieveApi, ServiceConfig } from "./api.ts";
 
@@ -20,6 +20,7 @@ export interface CommitmentSource {
   /** Registry address that update signatures are bound to (zero address without a chain). */
   registry: string;
   head(dbId: string): Promise<Committed | null>;
+  rootAt?(dbId: string, version: number): Promise<Uint8Array>;
 }
 
 /** Registry ABI the frontend expects; kept in sync with contracts/ by the backend worker. */
@@ -34,18 +35,30 @@ export const registryAbi = [
       { name: "stateRoot", type: "bytes32" },
     ],
   },
+  {
+    type: "function",
+    name: "rootAt",
+    stateMutability: "view",
+    inputs: [{ name: "dbKey", type: "bytes32" }, { name: "version", type: "uint64" }],
+    outputs: [{ name: "root", type: "bytes32" }],
+  },
 ] as const satisfies Abi;
 
 export const dbKeyOf = (dbId: string): `0x${string}` => keccak256(toBytes(dbId));
 
-export function chainRegistry(config: ServiceConfig): CommitmentSource {
+export function chainRegistry(config: ServiceConfig, rpc?: PublicClient): CommitmentSource {
   if (!config.registry) throw new Error("No registry configured.");
   const registry = config.registry;
-  const client = createPublicClient({ transport: http(config.evmRpc) });
+  const client = rpc ?? createPublicClient({ transport: http(config.evmRpc) });
   return {
     kind: "chain",
     describe: `Registry ${registry} on EVM chain ${config.evmChainId}`,
     registry,
+    async rootAt(dbId, version) {
+      return fromHex(await client.readContract({
+        address: registry, abi: registryAbi, functionName: "rootAt", args: [dbKeyOf(dbId), BigInt(version)],
+      }));
+    },
     async head(dbId) {
       const [version, root] = await client.readContract({
         address: registry,
